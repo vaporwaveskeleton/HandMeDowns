@@ -1,0 +1,10 @@
+<Project Sdk="Dalamud.NET.Sdk/15.0.0">
+  <PropertyGroup>
+    <Version>0.1.0.0</Version>
+    <Description>Shopping lists, leveling plans and guidance for Disciples of the Hand and Land.</Description>
+    <PackageProjectUrl>https://github.com/vaporwaveskeleton/HandMeDowns</PackageProjectUrl>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <IsPackable>false</IsPackable>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+</Project>

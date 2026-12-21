@@ -1,0 +1,386 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using Dalamud.Plugin.Services;
+using Lumina.Excel.Sheets;
+
+namespace HandMeDowns.Data;
+
+/// <summary>
+/// Read-only indexes over the game's Excel sheets. Built once on a background thread.
+/// </summary>
+public sealed class GameData
+{
+    private const uint CrystalUiCategory = 59;
+
+    public IReadOnlyList<JobInfo> Jobs { get; private set; } = Array.Empty<JobInfo>();
+    public Dictionary<uint, ItemInfo> Items { get; } = new();
+    public Dictionary<uint, RecipeInfo> Recipes { get; } = new();
+    public Dictionary<uint, List<RecipeInfo>> RecipesByResult { get; } = new();
+    public Dictionary<int, List<RecipeInfo>> RecipesByCraftType { get; } = new();
+    public HashSet<uint> VendorItems { get; } = new();
+    public Dictionary<uint, GatherSource> Gatherables { get; } = new();
+    public List<LeveInfo> Leves { get; } = new();
+
+    /// <summary>EXP needed to go from level N to N+1, indexed by N.</summary>
+    public int[] ExpToNext { get; private set; } = Array.Empty<int>();
+
+    public int MaxLevel { get; private set; } = 100;
+
+    public bool IsLoaded { get; private set; }
+    public string? LoadError { get; private set; }
+
+    public static Task<GameData> LoadAsync(IDataManager data, IPluginLog log)
+    {
+        return Task.Run(() =>
+        {
+            var gd = new GameData();
+            try
+            {
+                gd.Load(data);
+                gd.IsLoaded = true;
+                log.Information($"Hand Me Downs: indexed {gd.Recipes.Count} recipes, {gd.Gatherables.Count} gatherables, {gd.VendorItems.Count} vendor items, {gd.Leves.Count} leves.");
+            }
+            catch (Exception ex)
+            {
+                gd.LoadError = ex.Message;
+                log.Error(ex, "Hand Me Downs: failed to index game data");
+            }
+
+            return gd;
+        });
+    }
+
+    public JobInfo? JobById(uint classJobId) => this.Jobs.FirstOrDefault(j => j.ClassJobId == classJobId);
+
+    public JobInfo? JobByCraftType(int craftType) => this.Jobs.FirstOrDefault(j => j.CraftType == craftType);
+
+    public ItemInfo? Item(uint id) => this.Items.TryGetValue(id, out var i) ? i : null;
+
+    public string ItemName(uint id) => this.Items.TryGetValue(id, out var i) ? i.Name : $"Item #{id}";
+
+    public bool IsCraftable(uint itemId) => this.RecipesByResult.ContainsKey(itemId);
+
+    public int ExpForLevel(int level) =>
+        level >= 0 && level < this.ExpToNext.Length ? this.ExpToNext[level] : 0;
+
+    private void Load(IDataManager data)
+    {
+        this.LoadJobs(data);
+        this.LoadItems(data);
+        this.LoadRecipes(data);
+        this.LoadVendors(data);
+        this.LoadGathering(data);
+        this.LoadLeves(data);
+        this.LoadExp(data);
+    }
+
+    private void LoadJobs(IDataManager data)
+    {
+        var classJobs = data.GetExcelSheet<ClassJob>();
+        var categories = data.GetExcelSheet<ClassJobCategory>();
+
+        // Single-job categories (named exactly like the abbreviation) are what levequests reference.
+        var categoryByName = new Dictionary<string, uint>(StringComparer.OrdinalIgnoreCase);
+        foreach (var c in categories)
+        {
+            var n = c.Name.ExtractText();
+            if (!string.IsNullOrEmpty(n) && !categoryByName.ContainsKey(n))
+                categoryByName[n] = c.RowId;
+        }
+
+        var jobs = new List<JobInfo>();
+
+        // ClassJob rows 8-15 are CRP..CUL and line up with CraftType rows 0-7; 16-18 are MIN, BTN, FSH.
+        for (uint id = 8; id <= 18; id++)
+        {
+            if (!classJobs.TryGetRow(id, out var cj))
+                continue;
+
+            var abbr = cj.Abbreviation.ExtractText();
+            var name = cj.Name.ExtractText();
+            if (name.Length > 0)
+                name = char.ToUpperInvariant(name[0]) + name[1..];
+
+            var kind = id <= 15 ? JobKind.Crafter : id == 18 ? JobKind.Fisher : JobKind.Gatherer;
+            var gatheringTypes = id switch
+            {
+                16 => new[] { 0, 1 }, // Mining, Quarrying
+                17 => new[] { 2, 3 }, // Logging, Harvesting
+                _ => Array.Empty<int>(),
+            };
+
+            categoryByName.TryGetValue(abbr, out var catId);
+            jobs.Add(new JobInfo(id, abbr, name, kind, kind == JobKind.Crafter ? (int)(id - 8) : -1, catId, gatheringTypes));
+        }
+
+        this.Jobs = jobs;
+    }
+
+    private void LoadItems(IDataManager data)
+    {
+        foreach (var item in data.GetExcelSheet<Item>())
+        {
+            if (item.RowId == 0)
+                continue;
+            var name = item.Name.ExtractText();
+            if (string.IsNullOrEmpty(name))
+                continue;
+
+            this.Items[item.RowId] = new ItemInfo(
+                item.RowId,
+                name,
+                item.Icon,
+                item.PriceMid,
+                item.ItemUICategory.RowId == CrystalUiCategory,
+                item.IsUntradable,
+                item.CanBeHq);
+        }
+    }
+
+    private void LoadRecipes(IDataManager data)
+    {
+        foreach (var r in data.GetExcelSheet<Recipe>())
+        {
+            var result = r.ItemResult.RowId;
+            if (result == 0 || !this.Items.ContainsKey(result))
+                continue;
+
+            var rlt = r.RecipeLevelTable.ValueNullable;
+            if (rlt == null)
+                continue;
+
+            var ingredients = new List<Ingredient>();
+            for (var i = 0; i < r.Ingredient.Count; i++)
+            {
+                var itemId = r.Ingredient[i].RowId;
+                var amount = r.AmountIngredient[i];
+                if (itemId == 0 || amount == 0)
+                    continue;
+                ingredients.Add(new Ingredient(itemId, amount));
+            }
+
+            if (ingredients.Count == 0)
+                continue;
+
+            var info = new RecipeInfo(
+                r.RowId,
+                result,
+                Math.Max(1, (int)r.AmountResult),
+                (int)r.CraftType.RowId,
+                rlt.Value.ClassJobLevel,
+                rlt.Value.Stars,
+                r.IsExpert,
+                r.IsSpecializationRequired,
+                r.SecretRecipeBook.RowId != 0,
+                r.Quest.RowId != 0,
+                r.ExpRewarded,
+                r.CanHq,
+                ingredients);
+
+            this.Recipes[info.RecipeId] = info;
+            if (!this.RecipesByResult.TryGetValue(result, out var byResult))
+                this.RecipesByResult[result] = byResult = new List<RecipeInfo>();
+            byResult.Add(info);
+            if (!this.RecipesByCraftType.TryGetValue(info.CraftType, out var byType))
+                this.RecipesByCraftType[info.CraftType] = byType = new List<RecipeInfo>();
+            byType.Add(info);
+        }
+
+        // Prefer the "plain" recipe first when an item has several.
+        foreach (var list in this.RecipesByResult.Values)
+            list.Sort((a, b) => Score(a).CompareTo(Score(b)));
+
+        static int Score(RecipeInfo r) =>
+            (r.IsExpert ? 1000 : 0) + (r.NeedsBook ? 100 : 0) + (r.IsSpecialist ? 100 : 0) + (r.NeedsQuest ? 50 : 0) + r.Level;
+    }
+
+    private void LoadVendors(IDataManager data)
+    {
+        foreach (var shop in data.GetSubrowExcelSheet<GilShopItem>())
+        {
+            foreach (var entry in shop)
+            {
+                var id = entry.Item.RowId;
+                if (id != 0)
+                    this.VendorItems.Add(id);
+            }
+        }
+    }
+
+    private void LoadGathering(IDataManager data)
+    {
+        var gatheringItems = data.GetExcelSheet<GatheringItem>();
+        var exported = data.GetExcelSheet<ExportedGatheringPoint>();
+        var transient = data.GetExcelSheet<GatheringPointTransient>();
+
+        // GatheringPointBase -> concrete points (each has a zone).
+        var pointsByBase = new Dictionary<uint, List<GatheringPoint>>();
+        foreach (var gp in data.GetExcelSheet<GatheringPoint>())
+        {
+            if (gp.TerritoryType.RowId == 0)
+                continue;
+            var baseId = gp.GatheringPointBase.RowId;
+            if (!pointsByBase.TryGetValue(baseId, out var list))
+                pointsByBase[baseId] = list = new List<GatheringPoint>();
+            list.Add(gp);
+        }
+
+        foreach (var pb in data.GetExcelSheet<GatheringPointBase>())
+        {
+            var type = (int)pb.GatheringType.RowId;
+            if (type > 3) // spearfishing etc.
+                continue;
+            if (!pointsByBase.TryGetValue(pb.RowId, out var points))
+                continue;
+
+            var coords = exported.GetRowOrDefault(pb.RowId);
+
+            foreach (var itemRef in pb.Item)
+            {
+                if (itemRef.RowId == 0 || !gatheringItems.TryGetRow(itemRef.RowId, out var gi))
+                    continue;
+                var itemId = gi.Item.RowId;
+                if (itemId == 0 || !this.Items.ContainsKey(itemId))
+                    continue;
+
+                if (!this.Gatherables.TryGetValue(itemId, out var src))
+                {
+                    src = new GatherSource
+                    {
+                        ItemId = itemId,
+                        ItemLevel = gi.GatheringItemLevel.ValueNullable?.GatheringItemLevel ?? pb.GatheringLevel,
+                        Hidden = gi.IsHidden,
+                    };
+                    this.Gatherables[itemId] = src;
+                }
+
+                src.GatheringTypes.Add(type);
+
+                foreach (var gp in points)
+                {
+                    var t = transient.GetRowOrDefault(gp.RowId);
+                    var timed = t != null && (t.Value.GatheringRarePopTimeTable.RowId != 0 || IsEphemeral(t.Value));
+                    if (!timed)
+                        src.MinNodeLevel = Math.Min(src.MinNodeLevel, pb.GatheringLevel);
+
+                    var territory = gp.TerritoryType.ValueNullable;
+                    if (territory == null)
+                        continue;
+                    var placeName = gp.PlaceName.ValueNullable?.Name.ExtractText();
+                    var zoneName = territory.Value.PlaceName.ValueNullable?.Name.ExtractText() ?? "?";
+                    var label = string.IsNullOrEmpty(placeName) || placeName == zoneName ? zoneName : $"{zoneName} — {placeName}";
+
+                    if (src.Locations.Any(l => l.TerritoryId == territory.Value.RowId && l.PlaceName == label && l.NodeLevel == pb.GatheringLevel))
+                        continue;
+
+                    var map = territory.Value.Map.ValueNullable;
+                    float wx = coords?.X ?? 0, wz = coords?.Y ?? 0;
+                    var (mx, my) = map != null ? MapCoords.WorldToMap(wx, wz, map.Value) : (0f, 0f);
+
+                    src.Locations.Add(new NodeLocation(
+                        territory.Value.RowId,
+                        territory.Value.Map.RowId,
+                        label,
+                        wx,
+                        wz,
+                        mx,
+                        my,
+                        pb.GatheringLevel,
+                        timed));
+                }
+
+                if (src.MinNodeLevel == int.MaxValue && src.Locations.Count > 0)
+                    src.MinNodeLevel = src.Locations.Min(l => l.NodeLevel);
+            }
+        }
+
+        foreach (var src in this.Gatherables.Values)
+            src.Locations.Sort((a, b) => a.Timed != b.Timed ? a.Timed.CompareTo(b.Timed) : a.NodeLevel.CompareTo(b.NodeLevel));
+    }
+
+    // Ephemeral nodes have a real time window; normal nodes leave both ends equal (0 or 65535).
+    private static bool IsEphemeral(GatheringPointTransient t) =>
+        t.EphemeralStartTime != t.EphemeralEndTime && t.EphemeralStartTime != 65535 && t.EphemeralEndTime != 65535;
+
+    private void LoadLeves(IDataManager data)
+    {
+        var jobCategories = this.Jobs.Where(j => j.ClassJobCategoryId != 0).Select(j => j.ClassJobCategoryId).ToHashSet();
+
+        var craftLeves = new Dictionary<uint, CraftLeve>();
+        foreach (var cl in data.GetExcelSheet<CraftLeve>())
+        {
+            if (cl.Leve.RowId != 0)
+                craftLeves[cl.Leve.RowId] = cl;
+        }
+
+        foreach (var leve in data.GetExcelSheet<Leve>())
+        {
+            if (leve.RowId == 0 || !jobCategories.Contains(leve.ClassJobCategory.RowId))
+                continue;
+            var name = leve.Name.ExtractText();
+            if (string.IsNullOrEmpty(name))
+                continue;
+
+            var turnIns = new List<Ingredient>();
+            var repeats = 0;
+            if (craftLeves.TryGetValue(leve.RowId, out var cl))
+            {
+                repeats = cl.Repeats;
+                for (var i = 0; i < cl.Item.Count; i++)
+                {
+                    var id = cl.Item[i].RowId;
+                    var count = cl.ItemCount[i];
+                    if (id != 0 && count > 0)
+                        turnIns.Add(new Ingredient(id, count));
+                }
+            }
+
+            uint terr = 0, mapId = 0;
+            float x = 0, z = 0;
+            var lvl = leve.LevelLevemete.ValueNullable;
+            if (lvl != null)
+            {
+                terr = lvl.Value.Territory.RowId;
+                mapId = lvl.Value.Map.RowId;
+                x = lvl.Value.X;
+                z = lvl.Value.Z;
+            }
+
+            this.Leves.Add(new LeveInfo(
+                leve.RowId,
+                name,
+                leve.ClassJobLevel,
+                leve.ClassJobCategory.RowId,
+                leve.PlaceNameIssued.ValueNullable?.Name.ExtractText() ?? string.Empty,
+                leve.ExpReward,
+                leve.GilReward,
+                terr,
+                mapId,
+                x,
+                z,
+                turnIns,
+                repeats));
+        }
+
+        this.Leves.Sort((a, b) => a.Level != b.Level ? a.Level.CompareTo(b.Level) : string.CompareOrdinal(a.Name, b.Name));
+    }
+
+    private void LoadExp(IDataManager data)
+    {
+        var rows = data.GetExcelSheet<ParamGrow>();
+        var exp = new List<int> { 0 };
+        for (uint level = 1; level < 200; level++)
+        {
+            if (!rows.TryGetRow(level, out var row) || row.ExpToNext <= 0)
+                break;
+            exp.Add(row.ExpToNext);
+        }
+
+        this.ExpToNext = exp.ToArray();
+
+        var maxRecipe = this.Recipes.Values.Where(r => r.Stars == 0).Select(r => r.Level).DefaultIfEmpty(100).Max();
+        this.MaxLevel = Math.Max(maxRecipe, this.ExpToNext.Length);
+    }
+}

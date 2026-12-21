@@ -1,0 +1,70 @@
+using System;
+using System.Collections.Generic;
+using Dalamud.Configuration;
+
+namespace HandMeDowns;
+
+/// <summary>One line the player wants to end up holding (usually crafted for EXP).</summary>
+[Serializable]
+public sealed class ShoppingEntry
+{
+    public uint ItemId { get; set; }
+
+    /// <summary>Specific recipe to use; 0 = pick automatically.</summary>
+    public uint RecipeId { get; set; }
+
+    public int Quantity { get; set; }
+
+    /// <summary>Where the entry came from, e.g. "Plan CRP 12" or "Manual".</summary>
+    public string Origin { get; set; } = "Manual";
+}
+
+/// <summary>EXP gained by one craft/gather, as a fraction of the level it was earned at.</summary>
+[Serializable]
+public sealed class ExpSample
+{
+    public int Level { get; set; }
+    public float Fraction { get; set; }
+}
+
+[Serializable]
+public sealed class Configuration : IPluginConfiguration
+{
+    public int Version { get; set; } = 1;
+
+    // ---- Shopping list ----
+    public List<ShoppingEntry> ShoppingList { get; set; } = new();
+
+    /// <summary>Raw-material item ids the player has ticked off by hand.</summary>
+    public HashSet<uint> CheckedOff { get; set; } = new();
+
+    /// <summary>Expand crafted ingredients (ingots, lumber, cloth...) into their own materials.</summary>
+    public bool ExpandIntermediates { get; set; } = true;
+
+    /// <summary>Use intermediates already in your inventory before planning to craft more.</summary>
+    public bool UseInventoryForIntermediates { get; set; } = true;
+
+    /// <summary>Only expand intermediates whose crafter is high enough level; buy the rest.</summary>
+    public bool OnlyExpandCraftable { get; set; } = true;
+
+    /// <summary>When a material is sold by a vendor and also gatherable, list it under vendor.</summary>
+    public bool PreferVendor { get; set; } = true;
+
+    public bool HideCompleted { get; set; }
+
+    // ---- Planner ----
+    /// <summary>Used when no EXP has been observed yet for a job.</summary>
+    public int DefaultCraftsPerLevel { get; set; } = 6;
+
+    public int DefaultGathersPerLevel { get; set; } = 25;
+
+    /// <summary>Recipes whose ingredients include other crafted items are penalised less when true.</summary>
+    public bool AllowCraftedIngredientsInPlan { get; set; } = true;
+
+    // ---- EXP learning ----
+    public Dictionary<uint, List<ExpSample>> ExpSamples { get; set; } = new();
+
+    public int MaxSamplesPerJob { get; set; } = 40;
+
+    public void Save() => Plugin.PluginInterface.SavePluginConfig(this);
+}
