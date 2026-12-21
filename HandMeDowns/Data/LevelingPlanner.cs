@@ -14,6 +14,9 @@ public sealed class PlanStep
 
     /// <summary>Crafts at this level already covered by intermediates made for other jobs (roadmap).</summary>
     public int Credited { get; set; }
+
+    /// <summary>Class quest EXP finishes this level, so nothing needs crafting for it.</summary>
+    public bool CoveredByQuest { get; set; }
     public string Why { get; set; } = string.Empty;
 }
 
@@ -46,13 +49,7 @@ public sealed class LevelingPlanner
         if (!this.data.RecipesByCraftType.TryGetValue(job.CraftType, out var all))
             return new List<RecipeInfo>();
 
-        var usable = all.Where(r =>
-            r.ExpRewarded &&
-            !r.IsExpert &&
-            !r.IsSpecialist &&
-            !r.NeedsBook &&
-            !r.NeedsQuest &&
-            r.Stars == 0).ToList();
+        var usable = all.Where(r => r.IsOrdinary).ToList();
 
         // Exact level if available; otherwise the closest level below.
         var atLevel = usable.Where(r => r.Level == level).ToList();
@@ -129,7 +126,8 @@ public sealed class LevelingPlanner
         return text;
     }
 
-    public List<PlanStep> BuildCraftPlan(JobInfo job, int fromLevel, int currentExp, int toLevel, Func<uint, double?>? ingredientCost = null)
+    /// <param name="expAlreadyAt">Optional EXP already covered at each level (quest rewards); replaces <paramref name="currentExp"/>.</param>
+    public List<PlanStep> BuildCraftPlan(JobInfo job, int fromLevel, int currentExp, int toLevel, Func<uint, double?>? ingredientCost = null, Func<int, int>? expAlreadyAt = null)
     {
         var steps = new List<PlanStep>();
         var used = new HashSet<uint>();
@@ -139,7 +137,7 @@ public sealed class LevelingPlanner
             var pick = candidates.FirstOrDefault();
             var step = new PlanStep { Level = level, Recipe = pick, Alternatives = candidates.Take(15).ToList() };
 
-            var expAlready = level == fromLevel ? currentExp : 0;
+            var expAlready = expAlreadyAt?.Invoke(level) ?? (level == fromLevel ? currentExp : 0);
             (step.Quantity, step.QuantityIsLearned) = this.ActionsForLevel(job, level, expAlready, this.config.DefaultCraftsPerLevel, pick?.AmountResult ?? 1);
             if (pick != null)
             {
@@ -172,6 +170,9 @@ public sealed class LevelingPlanner
     /// <summary>Highest regular (non-timed) node level you can work at this level.</summary>
     public int BestNodeLevel(JobInfo job, int level)
     {
+        if (job.Kind == JobKind.Fisher)
+            return this.data.FishingHoles.Where(h => h.Level <= level).Select(h => h.Level).DefaultIfEmpty(0).Max();
+
         var best = 0;
         foreach (var g in this.data.Gatherables.Values)
         {

@@ -1,0 +1,26 @@
+[
+  {
+    "Author": "Hand Me Downs contributors",
+    "Name": "Hand Me Downs",
+    "InternalName": "HandMeDowns",
+    "AssemblyVersion": "0.2.0.0",
+    "Punchline": "Level every crafter and gatherer together: what to do next, and where.",
+    "Description": "A leveling companion for crafters (DoH) and gatherers (DoL).\n\n- Roadmap: levels all your crafters and gatherers together, lowest first, with class quests as the breakpoints\n- Next step: what to do now and where, with teleport and map flag buttons\n- Lists: shopping, gathering routes and craft orders, including class quest hand-ins and gear you can craft\n- Unlocks: explains levequests, allied societies, collectables and more, and the quest to do next for each\n- Surplus: what to keep, hand in, sell or list on the market board\n\nIt never plays for you: no automatic crafting, gathering or movement.\n\nCommand: /handme",
+    "ApplicableVersion": "any",
+    "RepoUrl": "https://github.com/vaporwaveskeleton/HandMeDowns",
+    "Tags": [
+      "crafting",
+      "gathering",
+      "leveling",
+      "shopping list",
+      "DoH",
+      "DoL"
+    ],
+    "DalamudApiLevel": 15,
+    "IsHide": false,
+    "IsTestingExclusive": false,
+    "DownloadLinkInstall": "https://github.com/vaporwaveskeleton/HandMeDowns/releases/latest/download/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/vaporwaveskeleton/HandMeDowns/releases/latest/download/latest.zip",
+    "DownloadLinkTesting": "https://github.com/vaporwaveskeleton/HandMeDowns/releases/latest/download/latest.zip"
+  }
+]

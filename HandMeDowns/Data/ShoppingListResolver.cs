@@ -10,6 +10,9 @@ public enum MaterialSource
     Gather,
     Crystal,
     Market,
+
+    /// <summary>Caught by the player's own Fisher (roadmap only).</summary>
+    Fish,
 }
 
 public sealed class MaterialNeed
@@ -71,6 +74,12 @@ public sealed class ShoppingListResolver
         {
             if (e.Quantity <= 0)
                 continue;
+            if (e.AsMaterial)
+            {
+                this.AddMaterial(result, e.ItemId, e.Quantity, e.Origin);
+                continue;
+            }
+
             var recipe = e.RecipeId != 0 && this.data.Recipes.TryGetValue(e.RecipeId, out var r) ? r : this.PickRecipe(e.ItemId);
             var targetName = this.data.ItemName(e.ItemId);
 

@@ -36,6 +36,24 @@ public sealed partial class MainWindow
 
         HelpMarker("Off: the planner strongly prefers recipes made only from vendor and gathered materials. On: recipes using ingots, lumber etc. are fine, since you'll craft those for EXP too.");
 
+        var profit = Config.MinListingProfit;
+        ImGui.SetNextItemWidth(Scaled(120));
+        if (ImGui.InputInt("Least extra gil worth a market listing", ref profit))
+        {
+            Config.MinListingProfit = Math.Clamp(profit, 0, 10_000_000);
+            Config.Save();
+        }
+
+        HelpMarker("The Surplus tab suggests listing an item only if it earns at least this much more than selling it to a vendor.");
+
+        var listings = Config.MaxListings;
+        ImGui.SetNextItemWidth(Scaled(120));
+        if (ImGui.InputInt("Most market listings to suggest", ref listings))
+        {
+            Config.MaxListings = Math.Clamp(listings, 0, 200);
+            Config.Save();
+        }
+
         ImGui.Spacing();
         ImGui.Separator();
         ImGui.TextColored(Yellow, "What Hand Me Downs has learned");

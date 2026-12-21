@@ -19,6 +19,21 @@ public sealed class RoadmapOptions
 
     /// <summary>Average items per gathering attempt, used to turn material counts into gathers.</summary>
     public double ItemsPerGather { get; init; } = 1.5;
+
+    /// <summary>Quests the player has finished, so the plan only counts EXP that's still to be had.</summary>
+    public IReadOnlySet<uint> CompletedQuests { get; init; } = new HashSet<uint>();
+
+    public bool IncludeGear { get; init; } = true;
+}
+
+/// <summary>A class quest to finish during a stage.</summary>
+public sealed class QuestStep
+{
+    public required ProfessionQuest Quest { get; init; }
+    public required JobInfo Job { get; init; }
+
+    /// <summary>Hand-in items still missing when the plan was made.</summary>
+    public Dictionary<uint, int> Missing { get; } = new();
 }
 
 public sealed class GathererWork
@@ -61,6 +76,17 @@ public sealed class RoadmapStage
     public List<GathererWork> Gatherers { get; } = new();
     public List<CrafterWork> Crafters { get; } = new();
     public ResolvedList Resolved { get; set; } = new();
+
+    /// <summary>Class quests to hand in during this stage, lowest first.</summary>
+    public List<QuestStep> Quests { get; } = new();
+
+    public List<GearPick> Gear { get; } = new();
+
+    /// <summary>Quest items and gear, on top of the crafts made for EXP.</summary>
+    public List<ShoppingEntry> Extras { get; } = new();
+
+    /// <summary>Class quests the player can't take yet, and the quest that opens them.</summary>
+    public List<(ProfessionQuest Quest, QuestNode Blocker)> BlockedQuests { get; } = new();
     public List<string> Notes { get; } = new();
 
     /// <summary>Jobs already at or above this stage's target, waiting for the others.</summary>
@@ -73,7 +99,7 @@ public sealed class RoadmapStage
         .Where(m => m.Source == MaterialSource.Crystal);
 
     public List<ShoppingEntry> ToEntries() =>
-        this.Crafters
+        this.Extras.Concat(this.Crafters
             .SelectMany(c => c.Steps)
             .Where(s => s.Recipe != null && s.Quantity > 0)
             .Select(s => new ShoppingEntry
@@ -82,13 +108,16 @@ public sealed class RoadmapStage
                 RecipeId = s.Recipe.RecipeId,
                 Quantity = s.Quantity * s.Recipe.AmountResult,
                 Origin = $"Roadmap stage {this.Index} (to {this.Target})",
-            })
+            }))
             .ToList();
 }
 
 /// <summary>
-/// Levels every selected DoH/DoL job together, lowest first, in brackets. Each stage:
-/// gather (gatherers) → craft intermediates → craft on-level recipes. Intermediates made for
+/// Levels every selected DoH/DoL job together, lowest first, in brackets of five levels. Up to 50 the
+/// class quests fall exactly on those breakpoints and each pays about a whole level; later quests are
+/// folded into the bracket they fall in. Their EXP is subtracted from the grind and their hand-in items
+/// are part of the stage's crafting and gathering. Each stage:
+/// gear up → gather (gatherers) → craft intermediates → craft on-level recipes. Intermediates made for
 /// one crafter count toward the EXP of the crafter who makes them, and recipes are chosen to
 /// use materials the selected gatherers can collect and the selected crafters can make.
 /// </summary>
@@ -119,11 +148,15 @@ public sealed class RoadmapPlanner
 
     public List<RoadmapStage> Build(RoadmapOptions o)
     {
-        var jobs = o.Jobs.Select(this.data.JobById).Where(j => j is { Kind: not JobKind.Fisher }).Cast<JobInfo>().ToList();
+        var jobs = o.Jobs.Select(this.data.JobById).OfType<JobInfo>().ToList();
         var bracket = Math.Clamp(o.Bracket, 1, 20);
         var goal = Math.Clamp(o.Goal, 2, this.data.MaxLevel);
 
         var levels = jobs.ToDictionary(j => j.ClassJobId, j => Math.Max(1, this.realLevel(j.ClassJobId)));
+        var exps = jobs.ToDictionary(j => j.ClassJobId, j => this.realLevel(j.ClassJobId) > 0 ? this.realExp(j.ClassJobId) : 0);
+        var progress = new QuestProgress(this.data, o.CompletedQuests);
+        var questsPlanned = new HashSet<uint>();
+        var gearPlanned = new Dictionary<uint, int>();
         var stages = new List<RoadmapStage>();
 
         for (var index = 1; index <= 200; index++)
@@ -139,11 +172,8 @@ public sealed class RoadmapPlanner
             foreach (var j in jobs.Where(j => levels[j.ClassJobId] >= target))
                 stage.Waiting.Add(j);
 
-            this.BuildStage(stage, jobs, levels, target, index == 1, o);
+            this.BuildStage(stage, jobs, levels, exps, target, index == 1, o, progress, questsPlanned, gearPlanned);
             stages.Add(stage);
-
-            foreach (var j in active.Where(j => levels[j.ClassJobId] < target))
-                levels[j.ClassJobId] = target;
         }
 
         // Suggest next-stage materials as top-up gathering.
@@ -155,7 +185,7 @@ public sealed class RoadmapPlanner
                 if (next == null)
                     continue;
                 g.GetAhead.AddRange(next.Materials
-                    .Where(m => this.data.Gatherables.TryGetValue(m.ItemId, out var src) && src.MinNodeLevel <= g.Target)
+                    .Where(m => m.Source is MaterialSource.Gather or MaterialSource.Fish && this.data.GatherLevel(m.ItemId) <= g.Target)
                     .OrderByDescending(m => m.Needed)
                     .Take(4));
             }
@@ -164,18 +194,139 @@ public sealed class RoadmapPlanner
         return stages;
     }
 
-    private void BuildStage(RoadmapStage stage, List<JobInfo> jobs, Dictionary<uint, int> levels, int target, bool isFirst, RoadmapOptions o)
+    /// <summary>
+    /// Plans the class quests a job finishes in this stage and works out how much of each level their EXP
+    /// covers. A quest pays out once the job reaches its level, so its EXP is spent from there upwards;
+    /// quests at the target level carry into the next stage.
+    /// </summary>
+    private (Dictionary<int, int> Covered, int NextLevel, int NextExp) PlanQuests(
+        RoadmapStage stage, JobInfo job, int start, int expNow, int target, QuestProgress progress, HashSet<uint> planned)
+    {
+        var (open, blocked) = progress.Pending(job.ClassJobId, target);
+        if (blocked is { } b)
+            stage.BlockedQuests.Add(b);
+
+        var rewards = new Dictionary<int, long>();
+        foreach (var q in open.Where(q => planned.Add(q.QuestId)))
+        {
+            stage.Quests.Add(new QuestStep { Quest = q, Job = job });
+            var at = Math.Max(start, q.Level);
+            rewards[at] = rewards.GetValueOrDefault(at) + q.Exp;
+        }
+
+        var covered = new Dictionary<int, int>();
+        long bank = 0;
+        for (var level = start; level < target; level++)
+        {
+            bank += rewards.GetValueOrDefault(level);
+            var already = level == start ? expNow : 0;
+            var use = (int)Math.Min(bank, Math.Max(0, this.data.ExpForLevel(level) - already));
+            covered[level] = already + use;
+            bank -= use;
+        }
+
+        bank += rewards.GetValueOrDefault(target);
+        var next = target;
+        while (this.data.ExpForLevel(next) > 0 && bank >= this.data.ExpForLevel(next))
+        {
+            bank -= this.data.ExpForLevel(next);
+            next++;
+        }
+
+        return (covered, next, (int)bank);
+    }
+
+    /// <summary>Adds missing quest items and gear to the stage's shopping.</summary>
+    private void PlanExtras(
+        RoadmapStage stage,
+        List<JobInfo> inStage,
+        Dictionary<uint, int> levels,
+        Func<uint, int> stock,
+        Func<RecipeInfo, double> recipeCost,
+        RoadmapOptions o,
+        Dictionary<uint, int> gearPlanned)
+    {
+        var claimed = new Dictionary<uint, int>();
+        foreach (var step in stage.Quests)
+        {
+            foreach (var item in step.Quest.Items.Where(i => i.Source != QuestItemSource.DuringQuest))
+            {
+                var free = Math.Max(0, stock(item.ItemId) - claimed.GetValueOrDefault(item.ItemId));
+                claimed[item.ItemId] = claimed.GetValueOrDefault(item.ItemId) + Math.Min(free, item.Amount);
+                var missing = item.Amount - free;
+                if (missing <= 0)
+                    continue;
+                step.Missing[item.ItemId] = missing;
+                var asMaterial = item.Source != QuestItemSource.Craft;
+
+                // The resolver subtracts what's in the bags from plain materials itself.
+                stage.Extras.Add(new ShoppingEntry
+                {
+                    ItemId = item.ItemId,
+                    Quantity = asMaterial ? item.Amount : missing,
+                    RecipeId = asMaterial ? 0 : this.data.RecipesByResult[item.ItemId].First(r => r.IsOrdinary).RecipeId,
+                    AsMaterial = asMaterial,
+                    Origin = $"Roadmap quest: {step.Quest.Name}",
+                });
+            }
+        }
+
+        if (!o.IncludeGear)
+            return;
+
+        int LevelNow(uint job) => levels.TryGetValue(job, out var l) ? l : this.realLevel(job);
+        var picks = new GearAdvisor(this.data).Pick(
+            inStage,
+            LevelNow,
+            id => stock(id) + gearPlanned.GetValueOrDefault(id),
+            r => this.data.JobByCraftType(r.CraftType) is { } j && LevelNow(j.ClassJobId) >= r.Level,
+            recipeCost);
+        foreach (var pick in picks)
+        {
+            stage.Gear.Add(pick);
+            gearPlanned[pick.Gear.ItemId] = gearPlanned.GetValueOrDefault(pick.Gear.ItemId) + pick.Quantity;
+            stage.Extras.Add(new ShoppingEntry
+            {
+                ItemId = pick.Gear.ItemId,
+                Quantity = pick.Recipe != null ? pick.Quantity : pick.Quantity + stock(pick.Gear.ItemId),
+                RecipeId = pick.Recipe?.RecipeId ?? 0,
+                AsMaterial = pick.Recipe == null,
+                Origin = "Roadmap gear",
+            });
+        }
+    }
+
+    private void BuildStage(
+        RoadmapStage stage,
+        List<JobInfo> jobs,
+        Dictionary<uint, int> levels,
+        Dictionary<uint, int> exps,
+        int target,
+        bool isFirst,
+        RoadmapOptions o,
+        QuestProgress progress,
+        HashSet<uint> questsPlanned,
+        Dictionary<uint, int> gearPlanned)
     {
         var inStage = jobs.Where(j => levels[j.ClassJobId] < target).ToList();
-        var gatherers = jobs.Where(j => j.Kind == JobKind.Gatherer).ToList();
+
+        // Gatherers left out of the roadmap still help if they're unlocked: crafters need the materials,
+        // and gathering them gives the gatherer EXP as well.
+        var gatherers = this.data.Jobs
+            .Where(j => j.Kind != JobKind.Crafter && (levels.ContainsKey(j.ClassJobId) || this.realLevel(j.ClassJobId) > 0))
+            .ToList();
+        int LevelOf(JobInfo j) => levels.TryGetValue(j.ClassJobId, out var l) ? l : this.realLevel(j.ClassJobId);
 
         // Highest level a job will have reached by the end of this stage.
-        int Projected(JobInfo j) => Math.Max(levels[j.ClassJobId], inStage.Contains(j) ? target : 0);
+        int Projected(JobInfo j) => Math.Max(LevelOf(j), inStage.Contains(j) ? target : 0);
 
         bool GatherableHere(GatherSource g) =>
             gatherers.Any(j => g.GatheringTypes.Overlaps(j.GatheringTypes) && Projected(j) >= g.MinNodeLevel);
 
-        var gatherersLeveling = inStage.Any(j => j.Kind == JobKind.Gatherer);
+        bool FishableHere(uint itemId) =>
+            gatherers.Any(j => j.Kind == JobKind.Fisher && Projected(j) >= this.data.GatherLevel(itemId));
+
+        var gatherersLeveling = inStage.Any(j => j.Kind != JobKind.Crafter);
 
         // Recipe scoring: favour materials our gatherers collect and intermediates our crafters
         // make near this level (both give EXP to another job in the roadmap).
@@ -183,17 +334,22 @@ public sealed class RoadmapPlanner
         {
             if (this.data.Gatherables.TryGetValue(itemId, out var g) && GatherableHere(g))
                 return gatherersLeveling ? 0.1 : 0.3;
+            if (this.data.Fishables.ContainsKey(itemId) && FishableHere(itemId))
+                return 1.5;
             if (this.data.RecipesByResult.TryGetValue(itemId, out var rs) &&
                 rs.Any(r => jobs.Any(j => j.CraftType == r.CraftType && Projected(j) >= r.Level) && r.Level >= stage.From - 3))
                 return 0.4;
             return null;
         }
 
+        Func<uint, int> inv = isFirst ? this.inventory : _ => 0;
+        var nextState = new Dictionary<uint, (int Level, int Exp)>();
         foreach (var job in inStage)
         {
             var start = levels[job.ClassJobId];
             var real = this.realLevel(job.ClassJobId);
-            var expNow = isFirst && real == start ? this.realExp(job.ClassJobId) : 0;
+            var (covered, nextLevel, nextExp) = this.PlanQuests(stage, job, start, exps[job.ClassJobId], target, progress, questsPlanned);
+            nextState[job.ClassJobId] = (nextLevel, nextExp);
 
             if (real <= 0 && isFirst)
                 stage.Notes.Add($"{job.Name} isn't unlocked yet - pick up its class quest at the guild first.");
@@ -205,7 +361,7 @@ public sealed class RoadmapPlanner
                     Job = job,
                     StartLevel = start,
                     Target = target,
-                    Steps = this.planner.BuildCraftPlan(job, start, expNow, target, IngredientCost),
+                    Steps = this.planner.BuildCraftPlan(job, start, 0, target, IngredientCost, lv => covered[lv]),
                 });
             }
             else
@@ -214,7 +370,7 @@ public sealed class RoadmapPlanner
                 var learned = true;
                 for (var lv = start; lv < target; lv++)
                 {
-                    var (n, l) = this.planner.ActionsForLevel(job, lv, lv == start ? expNow : 0, this.config.DefaultGathersPerLevel, 1);
+                    var (n, l) = this.planner.ActionsForLevel(job, lv, covered[lv], this.config.DefaultGathersPerLevel, 1);
                     work.GathersNeeded += n;
                     learned &= l;
                 }
@@ -224,9 +380,20 @@ public sealed class RoadmapPlanner
             }
         }
 
+        foreach (var c in stage.Crafters)
+        {
+            foreach (var s in c.Steps.Where(s => s.Quantity == 0))
+                s.CoveredByQuest = true;
+        }
+
+        var inOrder = stage.Quests.OrderBy(q => q.Quest.Level).ThenBy(q => q.Job.ClassJobId).ToList(); // stable: keeps each job's story order
+        stage.Quests.Clear();
+        stage.Quests.AddRange(inOrder);
+        this.PlanExtras(stage, inStage, levels, inv, r => this.planner.Cost(r, null, IngredientCost), o, gearPlanned);
+
         // Jobs not levelling this stage still gather (if they're gatherers) for the crafters.
         foreach (var g in gatherers.Where(g => !inStage.Contains(g)))
-            stage.Gatherers.Add(new GathererWork { Job = g, StartLevel = levels[g.ClassJobId], Target = levels[g.ClassJobId] });
+            stage.Gatherers.Add(new GathererWork { Job = g, StartLevel = LevelOf(g), Target = LevelOf(g) });
 
         var crafters = stage.Crafters.ToDictionary(c => c.Job.ClassJobId);
         bool CanCraft(RecipeInfo r)
@@ -238,7 +405,6 @@ public sealed class RoadmapPlanner
             return have >= r.Level;
         }
 
-        Func<uint, int> inv = isFirst ? this.inventory : _ => 0;
         var resolver = new ShoppingListResolver(this.data, inv, CanCraft);
         ResolvedList Resolve() => resolver.Resolve(stage.ToEntries(), true, isFirst, !o.GatherVendorItems);
 
@@ -257,7 +423,7 @@ public sealed class RoadmapPlanner
 
         for (var iter = 0; iter < 10; iter++)
         {
-            var credit = this.Creditable(Resolve(), crafters);
+            var credit = this.Creditable(Resolve(), crafters, stage.Extras);
             var moved = 0.0;
             foreach (var (job, s) in steps)
             {
@@ -275,7 +441,7 @@ public sealed class RoadmapPlanner
         // Final guarantee: own crafts + credit must cover the plan.
         for (var guard = 0; guard < 5; guard++)
         {
-            var credit = this.Creditable(Resolve(), crafters);
+            var credit = this.Creditable(Resolve(), crafters, stage.Extras);
             var short_ = false;
             foreach (var (job, s) in steps)
             {
@@ -297,7 +463,7 @@ public sealed class RoadmapPlanner
         // Rounding up leaves slack: drop single crafts while every level stays covered.
         bool Covered()
         {
-            var credit = this.Creditable(Resolve(), crafters);
+            var credit = this.Creditable(Resolve(), crafters, stage.Extras);
             return steps.All(x => x.Step.Quantity + credit.GetValueOrDefault((x.Item1, x.Step.Level)) >= baseQty[x.Step]);
         }
 
@@ -335,33 +501,77 @@ public sealed class RoadmapPlanner
             who.Materials.Add(m);
         }
 
+        var fisher = stage.Gatherers.FirstOrDefault(g => g.Job.Kind == JobKind.Fisher);
+        foreach (var m in stage.Resolved.Materials.Values.Where(m => m.Source == MaterialSource.Market || (m.Source == MaterialSource.Vendor && !this.data.VendorsByItem.ContainsKey(m.ItemId))))
+        {
+            if (fisher == null || !this.data.Fishables.ContainsKey(m.ItemId) || !FishableHere(m.ItemId))
+                continue;
+            m.Source = MaterialSource.Fish;
+            fisher.Materials.Add(m);
+        }
+
+        foreach (var g in stage.Gatherers)
+            this.BuyExcess(g, o);
+
         foreach (var g in stage.Gatherers)
         {
-            g.Materials.Sort((a, b) => this.data.Gatherables[a.ItemId].MinNodeLevel.CompareTo(this.data.Gatherables[b.ItemId].MinNodeLevel));
+            g.Materials.Sort((a, b) => this.data.GatherLevel(a.ItemId).CompareTo(this.data.GatherLevel(b.ItemId)));
 
-            // Only nodes within 5 levels of where the gatherer starts give meaningful EXP.
-            g.GathersFromMaterials = g.Materials
-                .Where(m => this.data.Gatherables[m.ItemId].MinNodeLevel >= g.StartLevel - 5)
-                .Sum(m => (int)Math.Ceiling(m.Remaining / Math.Max(1.0, o.ItemsPerGather)));
+            g.GathersFromMaterials = g.Materials.Where(m => this.GivesExp(g, m)).Sum(m => Gathers(m, o));
         }
 
         stage.Gatherers.RemoveAll(g => g.Target == g.StartLevel && g.Materials.Count == 0);
+
+        foreach (var (job, next) in nextState)
+            (levels[job], exps[job]) = next;
+    }
+
+    /// <summary>Only nodes within 5 levels of where the gatherer starts give meaningful EXP.</summary>
+    private bool GivesExp(GathererWork g, MaterialNeed m) => this.data.GatherLevel(m.ItemId) >= g.StartLevel - 5;
+
+    private static int Gathers(MaterialNeed m, RoadmapOptions o) => (int)Math.Ceiling(m.Remaining / Math.Max(1.0, o.ItemsPerGather));
+
+    /// <summary>
+    /// Gathering what a vendor sells is only worth it while the gatherer needs the EXP. Past that,
+    /// buy the cheap ones, starting with the lowest-level (least useful) nodes.
+    /// </summary>
+    private void BuyExcess(GathererWork g, RoadmapOptions o)
+    {
+        const int GilPerGatherSaved = 200;
+        var exp = g.Materials.Where(m => this.GivesExp(g, m)).Sum(m => Gathers(m, o));
+        foreach (var m in g.Materials.Where(m => m.AlsoVendor && m.Remaining > 0 && this.data.VendorsByItem.ContainsKey(m.ItemId)).OrderBy(m => this.data.GatherLevel(m.ItemId)).ToList())
+        {
+            var gathers = Gathers(m, o);
+            var expGathers = this.GivesExp(g, m) ? gathers : 0;
+            var price = (long)(this.data.Item(m.ItemId)?.VendorPrice ?? 0) * m.Remaining;
+            if (exp - expGathers < g.GathersNeeded || price > (long)gathers * GilPerGatherSaved)
+                continue;
+            exp -= expGathers;
+            m.Source = MaterialSource.Vendor;
+            g.Materials.Remove(m);
+        }
     }
 
     /// <summary>
-    /// Crafts of intermediates that count toward a crafter's own plan: same level = full credit,
+    /// Crafts of intermediates, quest items and gear that count toward a crafter's own plan: same level = full credit,
     /// up to 3 levels below = half credit (lower recipes give less EXP).
     /// </summary>
-    private Dictionary<(uint Job, int Level), int> Creditable(ResolvedList resolved, Dictionary<uint, CrafterWork> crafters)
+    private Dictionary<(uint Job, int Level), int> Creditable(ResolvedList resolved, Dictionary<uint, CrafterWork> crafters, IEnumerable<ShoppingEntry> extras)
     {
         var result = new Dictionary<(uint, int), int>();
-        foreach (var step in resolved.Crafts.Where(c => !c.IsTarget))
+        var made = resolved.Crafts.Where(c => !c.IsTarget).Select(c => (c.Recipe, c.Crafts))
+            .Concat(extras.Where(e => !e.AsMaterial).Select(e =>
+            {
+                var recipe = this.data.Recipes[e.RecipeId];
+                return (Recipe: recipe, Crafts: (int)Math.Ceiling(e.Quantity / (double)recipe.AmountResult));
+            }));
+        foreach (var (recipe, crafts) in made)
         {
-            var job = this.data.JobByCraftType(step.Recipe.CraftType);
+            var job = this.data.JobByCraftType(recipe.CraftType);
             if (job == null || !crafters.TryGetValue(job.ClassJobId, out var work))
                 continue;
 
-            var lr = step.Recipe.Level;
+            var lr = recipe.Level;
             var slot = work.Steps
                 .Where(s => s.Level >= lr && s.Level - lr <= 3)
                 .OrderBy(s => s.Level)
@@ -371,7 +581,7 @@ public sealed class RoadmapPlanner
 
             var weight = slot.Level == lr ? 1.0 : 0.5;
             var key = (job.ClassJobId, slot.Level);
-            result[key] = result.GetValueOrDefault(key) + (int)Math.Floor(step.Crafts * weight);
+            result[key] = result.GetValueOrDefault(key) + (int)Math.Floor(crafts * weight);
         }
 
         return result;

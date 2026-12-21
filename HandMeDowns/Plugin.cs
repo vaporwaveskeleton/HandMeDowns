@@ -39,23 +39,31 @@ public sealed class Plugin : IDalamudPlugin
 
     internal static ExpTracker Exp { get; private set; } = null!;
 
+    internal static MarketPrices Market { get; private set; } = null!;
+
     private readonly WindowSystem windows = new("HandMeDowns");
     private readonly MainWindow mainWindow;
+    private readonly NextWindow nextWindow;
 
     public Plugin()
     {
         Config = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
+        Config.Migrate();
 
         GameData.LoadAsync(DataManager, Log).ContinueWith(t => data = t.Result);
 
         Exp = new ExpTracker(Framework, PlayerState, Condition, DataManager, Config, () => data);
 
+        Market = new MarketPrices();
+
         this.mainWindow = new MainWindow();
+        this.nextWindow = new NextWindow(this.mainWindow);
         this.windows.AddWindow(this.mainWindow);
+        this.windows.AddWindow(this.nextWindow);
 
         CommandManager.AddHandler(Command, new CommandInfo(this.OnCommand)
         {
-            HelpMessage = "Open Hand Me Downs. '/handme list' = shopping list, '/handme plan' = planner, '/handme gather' = gathering, '/handme guide' = guide, '/handme roadmap' = level everything together.",
+            HelpMessage = "Open Hand Me Downs. '/handme list' = shopping list, '/handme plan' = planner, '/handme gather' = gathering, '/handme guide' = guide, '/handme roadmap' = level everything together, '/handme next' = small window with the next step, '/handme unlocks' = what to unlock, '/handme surplus' = what to sell.",
         });
         CommandManager.AddHandler(ShortCommand, new CommandInfo(this.OnCommand) { HelpMessage = "Alias of /handme.", ShowInHelp = false });
 
@@ -74,6 +82,7 @@ public sealed class Plugin : IDalamudPlugin
         this.windows.RemoveAllWindows();
         this.mainWindow.Dispose();
         Exp.Dispose();
+        Market.Dispose();
         Config.Save();
     }
 
@@ -102,6 +111,42 @@ public sealed class Plugin : IDalamudPlugin
             ChatGui.PrintError("[Hand Me Downs] Couldn't teleport right now.");
     }
 
+    /// <summary>Opens the crafting log at a recipe. The player still does the crafting.</summary>
+    internal static unsafe void OpenRecipe(uint recipeId)
+    {
+        var agent = FFXIVClientStructs.FFXIV.Client.UI.Agent.AgentRecipeNote.Instance();
+        if (agent != null && !Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.Crafting])
+            agent->OpenRecipeByRecipeId(recipeId);
+    }
+
+    /// <summary>Opens the gathering log at an item.</summary>
+    internal static unsafe void OpenGatheringLog(uint itemId)
+    {
+        var agent = FFXIVClientStructs.FFXIV.Client.UI.Agent.AgentGatheringNote.Instance();
+        if (agent != null && itemId <= ushort.MaxValue)
+            agent->OpenGatherableByItemId((ushort)itemId);
+    }
+
+    /// <summary>Every finished quest the game data knows. Must be called on the framework/UI thread.</summary>
+    internal static HashSet<uint> CompletedQuests()
+    {
+        var done = new HashSet<uint>();
+        if (!PlayerState.IsLoaded)
+            return done;
+        foreach (var id in Data.Quests.Keys)
+        {
+            if (QuestManager.IsQuestComplete(id))
+                done.Add(id);
+        }
+
+        return done;
+    }
+
+    private static readonly InventoryType[] BagContainers =
+    {
+        InventoryType.Inventory1, InventoryType.Inventory2, InventoryType.Inventory3, InventoryType.Inventory4,
+    };
+
     private static readonly InventoryType[] SnapshotContainers =
     {
         InventoryType.Inventory1, InventoryType.Inventory2, InventoryType.Inventory3, InventoryType.Inventory4,
@@ -115,13 +160,18 @@ public sealed class Plugin : IDalamudPlugin
     /// Copy of item counts (NQ+HQ) in the same places <see cref="InventoryCount"/> looks, so work can
     /// run off the game thread. Must be called on the framework/UI thread.
     /// </summary>
-    internal static unsafe Dictionary<uint, int> InventorySnapshot()
+    internal static Dictionary<uint, int> InventorySnapshot() => CountItems(SnapshotContainers);
+
+    /// <summary>Only the four main bags: what's loose and could be sold.</summary>
+    internal static Dictionary<uint, int> BagSnapshot() => CountItems(BagContainers);
+
+    private static unsafe Dictionary<uint, int> CountItems(InventoryType[] containers)
     {
         var result = new Dictionary<uint, int>();
         var inv = InventoryManager.Instance();
         if (inv == null)
             return result;
-        foreach (var type in SnapshotContainers)
+        foreach (var type in containers)
         {
             var c = inv->GetInventoryContainer(type);
             if (c == null || !c->IsLoaded)
@@ -141,6 +191,12 @@ public sealed class Plugin : IDalamudPlugin
 
     private void OnCommand(string command, string args)
     {
+        if (args.Trim().Equals("next", StringComparison.OrdinalIgnoreCase))
+        {
+            this.nextWindow.Toggle();
+            return;
+        }
+
         var tab = args.Trim().ToLowerInvariant() switch
         {
             "list" or "shop" or "shopping" => MainTab.Shopping,
@@ -148,6 +204,8 @@ public sealed class Plugin : IDalamudPlugin
             "gather" or "gathering" => MainTab.Gathering,
             "guide" => MainTab.Guide,
             "road" or "roadmap" or "all" => MainTab.Roadmap,
+            "unlock" or "unlocks" => MainTab.Unlocks,
+            "sell" or "surplus" => MainTab.Surplus,
             "config" or "settings" => MainTab.Settings,
             "" => (MainTab?)null,
             _ => null,

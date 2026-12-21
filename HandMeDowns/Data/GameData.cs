@@ -10,7 +10,7 @@ namespace HandMeDowns.Data;
 /// <summary>
 /// Read-only indexes over the game's Excel sheets. Built once on a background thread.
 /// </summary>
-public sealed class GameData
+public sealed partial class GameData
 {
     private const uint CrystalUiCategory = 59;
 
@@ -23,6 +23,26 @@ public sealed class GameData
     public Dictionary<uint, GatherSource> Gatherables { get; } = new();
     public List<LeveInfo> Leves { get; } = new();
     public Dictionary<uint, List<AetheryteInfo>> AetherytesByTerritory { get; } = new();
+
+    /// <summary>The aetheryte the game associates with a zone, for zones without one of their own.</summary>
+    public Dictionary<uint, AetheryteInfo> HomeAetheryte { get; } = new();
+
+    public Dictionary<uint, List<VendorInfo>> VendorsByItem { get; } = new();
+    public List<FishingHole> FishingHoles { get; } = new();
+    public Dictionary<uint, List<FishingHole>> Fishables { get; } = new();
+    public Dictionary<uint, QuestNode> Quests { get; } = new();
+    public Dictionary<uint, string> NpcNames { get; } = new();
+
+    /// <summary>Where quest givers stand, by Level row.</summary>
+    public Dictionary<uint, PlaceInfo> QuestPlaces { get; } = new();
+
+    /// <summary>Class quests of every crafter and gatherer, by level and then in story order.</summary>
+    public List<ProfessionQuest> ProfessionQuests { get; } = new();
+    public HashSet<uint> ProfessionQuestIds { get; } = new();
+    public List<CustomDelivery> CustomDeliveries { get; } = new();
+    public List<GearInfo> Gear { get; } = new();
+    private Dictionary<(uint Job, GearSlot Slot), List<GearInfo>>? gearIndex;
+    private Dictionary<uint, GearInfo>? gearById;
 
     /// <summary>EXP needed to go from level N to N+1, indexed by N.</summary>
     public int[] ExpToNext { get; private set; } = Array.Empty<int>();
@@ -66,6 +86,29 @@ public sealed class GameData
     public int ExpForLevel(int level) =>
         level >= 0 && level < this.ExpToNext.Length ? this.ExpToNext[level] : 0;
 
+    public IReadOnlyList<GearInfo> GearFor(uint classJobId, GearSlot slot)
+    {
+        this.gearIndex ??= this.Gear
+            .SelectMany(g => g.Jobs.Select(j => (Key: (j, g.Slot), Gear: g)))
+            .GroupBy(x => x.Key)
+            .ToDictionary(g => g.Key, g => g.Select(x => x.Gear).ToList());
+        return this.gearIndex.TryGetValue((classJobId, slot), out var list) ? list : Array.Empty<GearInfo>();
+    }
+
+    public GearInfo? GearById(uint itemId)
+    {
+        this.gearById ??= this.Gear.ToDictionary(g => g.ItemId);
+        return this.gearById.GetValueOrDefault(itemId);
+    }
+
+    /// <summary>Level needed to gather or catch an item.</summary>
+    public int GatherLevel(uint itemId) =>
+        this.Gatherables.TryGetValue(itemId, out var g) ? g.MinNodeLevel
+        : this.Fishables.TryGetValue(itemId, out var f) ? f.Min(h => h.Level)
+        : 1;
+
+    public PlaceInfo? QuestPlace(QuestNode q) => this.QuestPlaces.GetValueOrDefault(q.IssuerLevelId);
+
     private void Load(IDataManager data)
     {
         this.LoadJobs(data);
@@ -76,6 +119,10 @@ public sealed class GameData
         this.LoadGathering(data);
         this.LoadLeves(data);
         this.LoadExp(data);
+        this.LoadFishing(data);
+        this.LoadGear(data);
+        this.LoadQuests(data);
+        this.LoadVendorPlaces(data);
     }
 
     private void LoadJobs(IDataManager data)
@@ -137,7 +184,9 @@ public sealed class GameData
                 item.PriceMid,
                 item.ItemUICategory.RowId == CrystalUiCategory,
                 item.IsUntradable,
-                item.CanBeHq);
+                item.CanBeHq,
+                item.PriceLow,
+                item.ItemSearchCategory.RowId != 0 && !item.IsUntradable);
         }
     }
 
@@ -200,15 +249,8 @@ public sealed class GameData
 
     private void LoadVendors(IDataManager data)
     {
-        foreach (var shop in data.GetSubrowExcelSheet<GilShopItem>())
-        {
-            foreach (var entry in shop)
-            {
-                var id = entry.Item.RowId;
-                if (id != 0)
-                    this.VendorItems.Add(id);
-            }
-        }
+        foreach (var (_, items) in OpenShops(data))
+            this.VendorItems.UnionWith(items);
     }
 
     private void LoadGathering(IDataManager data)
@@ -309,8 +351,21 @@ public sealed class GameData
     {
         if (!this.AetherytesByTerritory.TryGetValue(l.TerritoryId, out var list) || list.Count == 0)
             return null;
+        return Nearest(list, l.MapX, l.MapY);
+    }
+
+    /// <summary>Nearest aetheryte to a place, falling back to the one that serves its zone.</summary>
+    public AetheryteInfo? NearestAetheryte(PlaceInfo p)
+    {
+        if (this.AetherytesByTerritory.TryGetValue(p.TerritoryId, out var list) && list.Count > 0)
+            return Nearest(list, p.MapX, p.MapY).Aetheryte;
+        return this.HomeAetheryte.GetValueOrDefault(p.TerritoryId);
+    }
+
+    private static (AetheryteInfo Aetheryte, float Distance) Nearest(List<AetheryteInfo> list, float x, float y)
+    {
         var best = list
-            .Select(a => (a, d: MathF.Sqrt(((a.MapX - l.MapX) * (a.MapX - l.MapX)) + ((a.MapY - l.MapY) * (a.MapY - l.MapY)))))
+            .Select(a => (a, d: MathF.Sqrt(((a.MapX - x) * (a.MapX - x)) + ((a.MapY - y) * (a.MapY - y)))))
             .OrderBy(x => x.d)
             .First();
         return (best.a, best.d);
@@ -376,6 +431,13 @@ public sealed class GameData
             if (!this.AetherytesByTerritory.TryGetValue(a.Territory.RowId, out var list))
                 this.AetherytesByTerritory[a.Territory.RowId] = list = new List<AetheryteInfo>();
             list.Add(new AetheryteInfo(a.RowId, name, a.Territory.RowId, mx.Value, my!.Value));
+        }
+
+        var byId = this.AetherytesByTerritory.Values.SelectMany(l => l).ToDictionary(a => a.AetheryteId);
+        foreach (var t in data.GetExcelSheet<TerritoryType>())
+        {
+            if (byId.TryGetValue(t.Aetheryte.RowId, out var home))
+                this.HomeAetheryte[t.RowId] = home;
         }
     }
 

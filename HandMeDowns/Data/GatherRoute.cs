@@ -104,7 +104,7 @@ public static class GatherRoute
 
     private static bool JobCanWork(JobInfo job, GatherSource src) => src.GatheringTypes.Overlaps(job.GatheringTypes);
 
-    private static string ZoneName(string label)
+    internal static string ZoneName(string label)
     {
         var i = label.IndexOf(" — ", StringComparison.Ordinal);
         return i > 0 ? label[..i] : label;

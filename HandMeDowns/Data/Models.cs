@@ -34,7 +34,11 @@ public sealed record RecipeInfo(
     bool NeedsQuest,
     bool ExpRewarded,
     bool CanHq,
-    IReadOnlyList<Ingredient> Ingredients);
+    IReadOnlyList<Ingredient> Ingredients)
+{
+    /// <summary>A plain recipe anyone of the right level can make for EXP.</summary>
+    public bool IsOrdinary => this.ExpRewarded && !this.IsExpert && !this.IsSpecialist && !this.NeedsBook && !this.NeedsQuest && this.Stars == 0;
+}
 
 public readonly record struct Ingredient(uint ItemId, int Amount);
 
@@ -45,7 +49,9 @@ public sealed record ItemInfo(
     uint VendorPrice,
     bool IsCrystal,
     bool IsUntradable,
-    bool CanBeHq);
+    bool CanBeHq,
+    uint SellPrice = 0,          // what an NPC pays for one
+    bool IsMarketable = false);
 
 public sealed record NodeLocation(
     uint TerritoryId,
@@ -75,6 +81,13 @@ public sealed class GatherSource
     /// <summary>Lowest node level that yields the item: the level you need to gather it.</summary>
     public int MinNodeLevel { get; set; } = int.MaxValue;
 }
+
+/// <summary>A fishing hole. Coordinates are for its centre.</summary>
+public sealed record FishingHole(string Name, int Level, PlaceInfo Place, IReadOnlyList<uint> Fish);
+
+public sealed record VendorInfo(uint NpcId, string Name, PlaceInfo Place);
+
+public sealed record CustomDelivery(string Name, int Level, uint QuestId);
 
 public sealed record LeveInfo(
     uint LeveId,
