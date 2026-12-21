@@ -11,6 +11,9 @@ public sealed class PlanStep
     public List<RecipeInfo> Alternatives { get; init; } = new();
     public int Quantity { get; set; }
     public bool QuantityIsLearned { get; set; }
+
+    /// <summary>Crafts at this level already covered by intermediates made for other jobs (roadmap).</summary>
+    public int Credited { get; set; }
     public string Why { get; set; } = string.Empty;
 }
 
@@ -38,7 +41,7 @@ public sealed class LevelingPlanner
     }
 
     /// <summary>All recipes that give EXP for normal leveling at exactly this level, best first.</summary>
-    public List<RecipeInfo> CandidatesAt(JobInfo job, int level, ISet<uint>? alreadyUsed = null)
+    public List<RecipeInfo> CandidatesAt(JobInfo job, int level, ISet<uint>? alreadyUsed = null, Func<uint, double?>? ingredientCost = null)
     {
         if (!this.data.RecipesByCraftType.TryGetValue(job.CraftType, out var all))
             return new List<RecipeInfo>();
@@ -60,13 +63,14 @@ public sealed class LevelingPlanner
         }
 
         return atLevel
-            .OrderBy(r => this.Cost(r, alreadyUsed))
+            .OrderBy(r => this.Cost(r, alreadyUsed, ingredientCost))
             .ThenBy(r => r.RecipeId)
             .ToList();
     }
 
     /// <summary>Lower is easier/cheaper. Explains itself via <see cref="Explain"/>.</summary>
-    public double Cost(RecipeInfo r, ISet<uint>? alreadyUsed = null)
+    /// <param name="ingredientCost">Optional override per ingredient (roadmap uses it to favour synergy); null = default rule.</param>
+    public double Cost(RecipeInfo r, ISet<uint>? alreadyUsed = null, Func<uint, double?>? ingredientCost = null)
     {
         double cost = 0;
         foreach (var ing in r.Ingredients)
@@ -75,7 +79,9 @@ public sealed class LevelingPlanner
             if (item?.IsCrystal == true)
                 continue;
 
-            if (this.data.VendorItems.Contains(ing.ItemId))
+            if (ingredientCost?.Invoke(ing.ItemId) is { } custom)
+                cost += custom;
+            else if (this.data.VendorItems.Contains(ing.ItemId))
                 cost += 0.2;
             else if (this.data.Gatherables.TryGetValue(ing.ItemId, out var g))
                 cost += g.Locations.All(l => l.Timed) ? 4 : 1;
@@ -123,13 +129,13 @@ public sealed class LevelingPlanner
         return text;
     }
 
-    public List<PlanStep> BuildCraftPlan(JobInfo job, int fromLevel, int currentExp, int toLevel)
+    public List<PlanStep> BuildCraftPlan(JobInfo job, int fromLevel, int currentExp, int toLevel, Func<uint, double?>? ingredientCost = null)
     {
         var steps = new List<PlanStep>();
         var used = new HashSet<uint>();
         for (var level = Math.Max(1, fromLevel); level < toLevel; level++)
         {
-            var candidates = this.CandidatesAt(job, level, used);
+            var candidates = this.CandidatesAt(job, level, used, ingredientCost);
             var pick = candidates.FirstOrDefault();
             var step = new PlanStep { Level = level, Recipe = pick, Alternatives = candidates.Take(15).ToList() };
 

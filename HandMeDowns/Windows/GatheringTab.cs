@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Dalamud.Bindings.ImGui;
 using HandMeDowns.Data;
@@ -9,6 +10,8 @@ public sealed partial class MainWindow
 {
     private uint gatherJob;
     private int browseLevel;
+    private List<RouteStop> listRoute = new();
+    private System.DateTime listRouteExpires;
 
     private void DrawGathering()
     {
@@ -24,6 +27,31 @@ public sealed partial class MainWindow
         if (this.browseLevel == 0)
             this.browseLevel = level;
 
+        // 0. Route for everything on the shopping list, across both gatherers.
+        if (ImGui.CollapsingHeader("Gathering route for your shopping list###route", ImGuiTreeNodeFlags.DefaultOpen))
+        {
+            if (System.DateTime.UtcNow >= this.listRouteExpires)
+            {
+                var gatherers = LevelableJobs().Where(j => j.Kind == JobKind.Gatherer).ToList();
+                var requests = new List<RouteRequest>();
+                foreach (var m in ShoppingCache.Get().Materials.Values.Where(m => m.Source == MaterialSource.Gather))
+                {
+                    var src = Data.Gatherables[m.ItemId];
+                    var who = gatherers
+                        .Where(g => src.GatheringTypes.Overlaps(g.GatheringTypes))
+                        .OrderByDescending(g => Plugin.Exp.Level(g.ClassJobId))
+                        .FirstOrDefault();
+                    if (who != null)
+                        requests.Add(new RouteRequest(m, who, Plugin.Exp.Level(who.ClassJobId)));
+                }
+
+                this.listRoute = GatherRoute.Build(Data, requests);
+                this.listRouteExpires = System.DateTime.UtcNow.AddSeconds(2);
+            }
+
+            DrawRoute("list", this.listRoute);
+        }
+
         // 1. Materials from the shopping list this job can gather.
         var resolved = ShoppingCache.Get();
         var mine = resolved.Materials.Values
@@ -32,7 +60,7 @@ public sealed partial class MainWindow
             .OrderBy(x => x.Src.MinNodeLevel)
             .ToList();
 
-        if (ImGui.CollapsingHeader($"From your shopping list ({mine.Count})###fromList", ImGuiTreeNodeFlags.DefaultOpen))
+        if (ImGui.CollapsingHeader($"{job.Name}: shopping list materials as a table ({mine.Count})###fromList"))
         {
             if (mine.Count == 0)
             {

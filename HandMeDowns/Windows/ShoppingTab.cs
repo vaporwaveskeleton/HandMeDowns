@@ -88,6 +88,12 @@ public sealed partial class MainWindow
             if (!ImGui.CollapsingHeader($"{title}: {left} of {mats.Count} still needed{extra}###grp{source}", ImGuiTreeNodeFlags.DefaultOpen))
                 continue;
             ImGui.TextColored(Grey, hint);
+            if (source == MaterialSource.Gather)
+            {
+                if (ImGui.SmallButton("Show as a step-by-step gathering route"))
+                    this.pendingTab = MainTab.Gathering;
+            }
+
             this.DrawMaterialTable(source, mats);
         }
     }

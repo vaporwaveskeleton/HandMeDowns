@@ -61,6 +61,21 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>Recipes whose ingredients include other crafted items are penalised less when true.</summary>
     public bool AllowCraftedIngredientsInPlan { get; set; } = true;
 
+    // ---- Roadmap ----
+    public int RoadmapGoal { get; set; } = 50;
+
+    /// <summary>Jobs levelled together by the roadmap (CRP..CUL, MIN, BTN by default).</summary>
+    public HashSet<uint> RoadmapJobs { get; set; } = new() { 8, 9, 10, 11, 12, 13, 14, 15, 16, 17 };
+
+    public int RoadmapBracket { get; set; } = 5;
+
+    public bool RoadmapGatherVendorItems { get; set; } = true;
+
+    public float ItemsPerGather { get; set; } = 1.5f;
+
+    /// <summary>Roadmap checklist ticks, keyed "stage:step".</summary>
+    public HashSet<string> RoadmapDone { get; set; } = new();
+
     // ---- EXP learning ----
     public Dictionary<uint, List<ExpSample>> ExpSamples { get; set; } = new();
 

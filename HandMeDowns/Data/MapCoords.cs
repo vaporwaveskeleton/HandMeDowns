@@ -11,6 +11,15 @@ public static class MapCoords
         return (Convert(worldX, map.OffsetX, scale), Convert(worldZ, map.OffsetY, scale));
     }
 
+    /// <summary>Converts a map texture pixel (MapMarker X/Y) to in-game map coordinates.</summary>
+    public static (float X, float Y) PixelToMap(short px, short py, Map map)
+    {
+        var scale = map.SizeFactor / 100f;
+        if (scale <= 0)
+            return (0, 0);
+        return ((41f / scale * (px / 2048f)) + 1f, (41f / scale * (py / 2048f)) + 1f);
+    }
+
     private static float Convert(float value, short offset, float scale)
     {
         if (scale <= 0)

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Dalamud.Game.Command;
 using Dalamud.Interface.Windowing;
 using Dalamud.IoC;
@@ -54,7 +55,7 @@ public sealed class Plugin : IDalamudPlugin
 
         CommandManager.AddHandler(Command, new CommandInfo(this.OnCommand)
         {
-            HelpMessage = "Open Hand Me Downs. '/handme list' = shopping list, '/handme plan' = planner, '/handme gather' = gathering, '/handme guide' = guide.",
+            HelpMessage = "Open Hand Me Downs. '/handme list' = shopping list, '/handme plan' = planner, '/handme gather' = gathering, '/handme guide' = guide, '/handme roadmap' = level everything together.",
         });
         CommandManager.AddHandler(ShortCommand, new CommandInfo(this.OnCommand) { HelpMessage = "Alias of /handme.", ShowInHelp = false });
 
@@ -86,6 +87,58 @@ public sealed class Plugin : IDalamudPlugin
              + inv->GetInventoryItemCount(itemId, true, true, true, 0);
     }
 
+    /// <summary>A normal, player-initiated teleport (same as picking it from the Teleport menu).</summary>
+    internal static unsafe void Teleport(uint aetheryteId)
+    {
+        var ui = FFXIVClientStructs.FFXIV.Client.Game.UI.UIState.Instance();
+        if (ui != null && !ui->IsAetheryteUnlocked(aetheryteId))
+        {
+            ChatGui.PrintError("[Hand Me Downs] You haven't attuned to that aetheryte yet.");
+            return;
+        }
+
+        var telepo = FFXIVClientStructs.FFXIV.Client.Game.UI.Telepo.Instance();
+        if (telepo == null || !telepo->Teleport(aetheryteId, 0))
+            ChatGui.PrintError("[Hand Me Downs] Couldn't teleport right now.");
+    }
+
+    private static readonly InventoryType[] SnapshotContainers =
+    {
+        InventoryType.Inventory1, InventoryType.Inventory2, InventoryType.Inventory3, InventoryType.Inventory4,
+        InventoryType.EquippedItems, InventoryType.Crystals,
+        InventoryType.ArmoryMainHand, InventoryType.ArmoryOffHand, InventoryType.ArmoryHead, InventoryType.ArmoryBody,
+        InventoryType.ArmoryHands, InventoryType.ArmoryLegs, InventoryType.ArmoryFeets, InventoryType.ArmoryEar,
+        InventoryType.ArmoryNeck, InventoryType.ArmoryWrist, InventoryType.ArmoryRings,
+    };
+
+    /// <summary>
+    /// Copy of item counts (NQ+HQ) in the same places <see cref="InventoryCount"/> looks, so work can
+    /// run off the game thread. Must be called on the framework/UI thread.
+    /// </summary>
+    internal static unsafe Dictionary<uint, int> InventorySnapshot()
+    {
+        var result = new Dictionary<uint, int>();
+        var inv = InventoryManager.Instance();
+        if (inv == null)
+            return result;
+        foreach (var type in SnapshotContainers)
+        {
+            var c = inv->GetInventoryContainer(type);
+            if (c == null || !c->IsLoaded)
+                continue;
+            for (var i = 0; i < c->Size; i++)
+            {
+                var slot = c->GetInventorySlot(i);
+                if (slot == null || slot->ItemId == 0)
+                    continue;
+                var id = slot->GetBaseItemId();
+                result[id] = result.GetValueOrDefault(id) + (int)slot->GetQuantity();
+            }
+        }
+
+        return result;
+    }
+
     private void OnCommand(string command, string args)
     {
         var tab = args.Trim().ToLowerInvariant() switch
@@ -94,6 +147,7 @@ public sealed class Plugin : IDalamudPlugin
             "plan" or "planner" => MainTab.Planner,
             "gather" or "gathering" => MainTab.Gathering,
             "guide" => MainTab.Guide,
+            "road" or "roadmap" or "all" => MainTab.Roadmap,
             "config" or "settings" => MainTab.Settings,
             "" => (MainTab?)null,
             _ => null,

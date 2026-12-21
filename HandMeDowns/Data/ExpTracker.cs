@@ -20,6 +20,7 @@ public sealed class ExpTracker : IDisposable
     private readonly Configuration config;
     private readonly Func<GameData?> data;
 
+    private readonly object sampleLock = new();
     private uint lastJob;
     private int lastLevel;
     private int lastExp = -1;
@@ -67,8 +68,13 @@ public sealed class ExpTracker : IDisposable
     /// <summary>Average fraction of a level gained per action near the given level, or null if unknown.</summary>
     public double? AverageFraction(uint classJobId, int level)
     {
-        if (!this.config.ExpSamples.TryGetValue(classJobId, out var samples) || samples.Count == 0)
-            return null;
+        ExpSample[] samples;
+        lock (this.sampleLock)
+        {
+            if (!this.config.ExpSamples.TryGetValue(classJobId, out var list) || list.Count == 0)
+                return null;
+            samples = list.ToArray(); // roadmap reads this from a background thread
+        }
 
         // Same level is best; widen the window until we find something.
         foreach (var window in new[] { 0, 2, 5 })
@@ -81,12 +87,16 @@ public sealed class ExpTracker : IDisposable
         return null;
     }
 
-    public int SampleCount(uint classJobId) =>
-        this.config.ExpSamples.TryGetValue(classJobId, out var s) ? s.Count : 0;
+    public int SampleCount(uint classJobId)
+    {
+        lock (this.sampleLock)
+            return this.config.ExpSamples.TryGetValue(classJobId, out var s) ? s.Count : 0;
+    }
 
     public void Forget(uint classJobId)
     {
-        this.config.ExpSamples.Remove(classJobId);
+        lock (this.sampleLock)
+            this.config.ExpSamples.Remove(classJobId);
         this.config.Save();
     }
 
@@ -162,11 +172,14 @@ public sealed class ExpTracker : IDisposable
 
     private void Record(uint job, int level, float fraction)
     {
-        if (!this.config.ExpSamples.TryGetValue(job, out var list))
-            this.config.ExpSamples[job] = list = new List<ExpSample>();
-        list.Add(new ExpSample { Level = level, Fraction = fraction });
-        while (list.Count > this.config.MaxSamplesPerJob)
-            list.RemoveAt(0);
+        lock (this.sampleLock)
+        {
+            if (!this.config.ExpSamples.TryGetValue(job, out var list))
+                this.config.ExpSamples[job] = list = new List<ExpSample>();
+            list.Add(new ExpSample { Level = level, Fraction = fraction });
+            while (list.Count > this.config.MaxSamplesPerJob)
+                list.RemoveAt(0);
+        }
 
         // Debounce disk writes.
         this.nextSave = DateTime.UtcNow.AddSeconds(10);

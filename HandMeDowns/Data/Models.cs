@@ -56,7 +56,13 @@ public sealed record NodeLocation(
     float MapX,
     float MapY,
     int NodeLevel,
-    bool Timed);
+    bool Timed,
+    SpawnInfo? Spawn = null);
+
+/// <summary>When a timed node appears, in Eorzean minutes after midnight.</summary>
+public sealed record SpawnInfo(int[] StartMinutes, int? EndMinutes);
+
+public sealed record AetheryteInfo(uint AetheryteId, string Name, uint TerritoryId, float MapX, float MapY);
 
 public sealed class GatherSource
 {

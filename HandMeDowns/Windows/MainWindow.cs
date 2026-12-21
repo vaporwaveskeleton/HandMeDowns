@@ -13,6 +13,7 @@ namespace HandMeDowns.Windows;
 
 public enum MainTab
 {
+    Roadmap,
     Guide,
     Planner,
     Shopping,
@@ -75,6 +76,7 @@ public sealed partial class MainWindow : Window, IDisposable
         this.selectThisFrame = this.pendingTab;
         this.pendingTab = null;
 
+        this.Tab(MainTab.Roadmap, "Roadmap", this.DrawRoadmap);
         this.Tab(MainTab.Guide, "Guide", this.DrawGuide);
         this.Tab(MainTab.Planner, "Leveling Planner", this.DrawPlanner);
         this.Tab(MainTab.Shopping, $"Shopping List ({Config.ShoppingList.Count})###shop", this.DrawShopping);

@@ -22,6 +22,7 @@ public sealed class GameData
     public HashSet<uint> VendorItems { get; } = new();
     public Dictionary<uint, GatherSource> Gatherables { get; } = new();
     public List<LeveInfo> Leves { get; } = new();
+    public Dictionary<uint, List<AetheryteInfo>> AetherytesByTerritory { get; } = new();
 
     /// <summary>EXP needed to go from level N to N+1, indexed by N.</summary>
     public int[] ExpToNext { get; private set; } = Array.Empty<int>();
@@ -71,6 +72,7 @@ public sealed class GameData
         this.LoadItems(data);
         this.LoadRecipes(data);
         this.LoadVendors(data);
+        this.LoadAetherytes(data);
         this.LoadGathering(data);
         this.LoadLeves(data);
         this.LoadExp(data);
@@ -262,6 +264,7 @@ public sealed class GameData
                 {
                     var t = transient.GetRowOrDefault(gp.RowId);
                     var timed = t != null && (t.Value.GatheringRarePopTimeTable.RowId != 0 || IsEphemeral(t.Value));
+                    var spawn = timed ? SpawnOf(t!.Value) : null;
                     if (!timed)
                         src.MinNodeLevel = Math.Min(src.MinNodeLevel, pb.GatheringLevel);
 
@@ -288,7 +291,8 @@ public sealed class GameData
                         mx,
                         my,
                         pb.GatheringLevel,
-                        timed));
+                        timed,
+                        spawn));
                 }
 
                 if (src.MinNodeLevel == int.MaxValue && src.Locations.Count > 0)
@@ -298,6 +302,81 @@ public sealed class GameData
 
         foreach (var src in this.Gatherables.Values)
             src.Locations.Sort((a, b) => a.Timed != b.Timed ? a.Timed.CompareTo(b.Timed) : a.NodeLevel.CompareTo(b.NodeLevel));
+    }
+
+    /// <summary>Nearest aetheryte in the same zone as a node, by map distance.</summary>
+    public (AetheryteInfo Aetheryte, float Distance)? NearestAetheryte(NodeLocation l)
+    {
+        if (!this.AetherytesByTerritory.TryGetValue(l.TerritoryId, out var list) || list.Count == 0)
+            return null;
+        var best = list
+            .Select(a => (a, d: MathF.Sqrt(((a.MapX - l.MapX) * (a.MapX - l.MapX)) + ((a.MapY - l.MapY) * (a.MapY - l.MapY)))))
+            .OrderBy(x => x.d)
+            .First();
+        return (best.a, best.d);
+    }
+
+    // Times in the sheets are written as HHMM (Eorzea time).
+    private static int HhmmToMinutes(int hhmm) => ((hhmm / 100) * 60) + (hhmm % 100);
+
+    private static SpawnInfo? SpawnOf(GatheringPointTransient t)
+    {
+        if (IsEphemeral(t))
+            return new SpawnInfo(new[] { HhmmToMinutes(t.EphemeralStartTime) }, HhmmToMinutes(t.EphemeralEndTime));
+        var pop = t.GatheringRarePopTimeTable.ValueNullable;
+        if (pop == null)
+            return null;
+        var starts = new List<int>();
+        for (var i = 0; i < pop.Value.StartTime.Count; i++)
+        {
+            var s = pop.Value.StartTime[i];
+            var duration = i < pop.Value.Duration.Count ? pop.Value.Duration[i] : 0;
+            if (s == 0 && duration == 0 && i > 0)
+                continue;
+            if (s >= 2400 || starts.Contains(HhmmToMinutes(s)))
+                continue;
+            starts.Add(HhmmToMinutes(s));
+        }
+
+        return starts.Count > 0 ? new SpawnInfo(starts.OrderBy(x => x).ToArray(), null) : null;
+    }
+
+    private void LoadAetherytes(IDataManager data)
+    {
+        var markers = data.GetSubrowExcelSheet<MapMarker>();
+        foreach (var a in data.GetExcelSheet<Aetheryte>())
+        {
+            if (!a.IsAetheryte || a.Territory.RowId == 0)
+                continue;
+            var name = a.PlaceName.ValueNullable?.Name.ExtractText();
+            if (string.IsNullOrEmpty(name))
+                continue;
+            var map = a.Map.ValueNullable ?? a.Territory.ValueNullable?.Map.ValueNullable;
+            if (map == null)
+                continue;
+
+            float? mx = null, my = null;
+            if (markers.TryGetRow(map.Value.MapMarkerRange, out var range))
+            {
+                foreach (var mk in range)
+                {
+                    if (mk.DataType == 3 && mk.DataKey.RowId == a.RowId)
+                    {
+                        (mx, my) = MapCoords.PixelToMap(mk.X, mk.Y, map.Value);
+                        break;
+                    }
+                }
+            }
+
+            if (mx == null && a.Level.Count > 0 && a.Level[0].ValueNullable is { } lvl)
+                (mx, my) = MapCoords.WorldToMap(lvl.X, lvl.Z, map.Value);
+            if (mx == null)
+                continue;
+
+            if (!this.AetherytesByTerritory.TryGetValue(a.Territory.RowId, out var list))
+                this.AetherytesByTerritory[a.Territory.RowId] = list = new List<AetheryteInfo>();
+            list.Add(new AetheryteInfo(a.RowId, name, a.Territory.RowId, mx.Value, my!.Value));
+        }
     }
 
     // Ephemeral nodes have a real time window; normal nodes leave both ends equal (0 or 65535).
