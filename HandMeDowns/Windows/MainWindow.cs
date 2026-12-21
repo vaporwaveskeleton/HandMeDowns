@@ -18,6 +18,8 @@ public enum MainTab
     Planner,
     Shopping,
     Gathering,
+    Surplus,
+    Unlocks,
     Settings,
 }
 
@@ -81,6 +83,8 @@ public sealed partial class MainWindow : Window, IDisposable
         this.Tab(MainTab.Planner, "Leveling Planner", this.DrawPlanner);
         this.Tab(MainTab.Shopping, $"Shopping List ({Config.ShoppingList.Count})###shop", this.DrawShopping);
         this.Tab(MainTab.Gathering, "Gathering", this.DrawGathering);
+        this.Tab(MainTab.Surplus, "Surplus", this.DrawSurplus);
+        this.Tab(MainTab.Unlocks, "Unlocks", this.DrawUnlocks);
         this.Tab(MainTab.Settings, "Settings", this.DrawSettings);
 
         ImGui.EndTabBar();
@@ -190,6 +194,28 @@ public sealed partial class MainWindow : Window, IDisposable
     {
         if (!Plugin.GameGui.OpenMapWithMapLink(l.TerritoryId, l.MapId, new Vector3(l.WorldX, 0, l.WorldZ)))
             Plugin.ChatGui.PrintError("[Hand Me Downs] Couldn't open the map for that location.");
+    }
+
+    internal static void OpenMap(PlaceInfo p)
+    {
+        if (!Plugin.GameGui.OpenMapWithMapLink(p.TerritoryId, p.MapId, new Vector3(p.WorldX, 0, p.WorldZ)))
+            Plugin.ChatGui.PrintError("[Hand Me Downs] Couldn't open the map for that location.");
+    }
+
+    /// <summary>Teleport and map-flag buttons for a place.</summary>
+    internal static void TravelButtons(PlaceInfo place)
+    {
+        if (Data.NearestAetheryte(place) is { } aetheryte)
+        {
+            if (ImGui.SmallButton($"Teleport: {aetheryte.Name}"))
+                Plugin.Teleport(aetheryte.AetheryteId);
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip("One click = one normal teleport.");
+            ImGui.SameLine();
+        }
+
+        if (ImGui.SmallButton($"Flag on map ({place.MapX:0.0}, {place.MapY:0.0})"))
+            OpenMap(place);
     }
 
     internal static void OpenMap(LeveInfo leve)

@@ -1,9 +1,16 @@
 {
   "Author": "Hand Me Downs contributors",
   "Name": "Hand Me Downs",
-  "Punchline": "Hands you the shopping list. You hand in the levels.",
-  "Description": "A leveling companion for crafters (DoH) and gatherers (DoL).\n\n- Leveling planner: picks good recipes for every level and turns them into a shopping list\n- Shopping list: expands intermediates, groups materials by vendor / gathering / crystals / market, tracks what's already in your bags\n- Gathering helper: where to gather each material and what nodes to farm at your level, with map flags\n- Guidance: levequests at your level, EXP estimates learned from your own crafts and gathers, and leveling tips\n\nCommand: /handme",
-  "Tags": ["crafting", "gathering", "leveling", "shopping list", "DoH", "DoL"],
+  "Punchline": "Level every crafter and gatherer together: what to do next, and where.",
+  "Description": "A leveling companion for crafters (DoH) and gatherers (DoL).\n\n- Roadmap: levels all your crafters and gatherers together, lowest first, with class quests as the breakpoints\n- Next step: what to do now and where, with teleport and map flag buttons\n- Lists: shopping, gathering routes and craft orders, including class quest hand-ins and gear you can craft\n- Unlocks: explains levequests, allied societies, collectables and more, and the quest to do next for each\n- Surplus: what to keep, hand in, sell or list on the market board\n\nIt never plays for you: no automatic crafting, gathering or movement.\n\nCommand: /handme",
+  "Tags": [
+    "crafting",
+    "gathering",
+    "leveling",
+    "shopping list",
+    "DoH",
+    "DoL"
+  ],
   "ApplicableVersion": "any",
   "RepoUrl": "https://github.com/vaporwaveskeleton/HandMeDowns"
 }

@@ -15,6 +15,9 @@ public sealed class ShoppingEntry
 
     public int Quantity { get; set; }
 
+    /// <summary>Get the item itself (gather or buy it) even if a recipe exists.</summary>
+    public bool AsMaterial { get; set; }
+
     /// <summary>Where the entry came from, e.g. "Plan CRP 12" or "Manual".</summary>
     public string Origin { get; set; } = "Manual";
 }
@@ -31,6 +34,17 @@ public sealed class ExpSample
 public sealed class Configuration : IPluginConfiguration
 {
     public int Version { get; set; } = 1;
+
+    /// <summary>Brings settings saved by older versions up to date.</summary>
+    public void Migrate()
+    {
+        if (this.Version < 2)
+        {
+            this.RoadmapJobs.Add(18); // Fisher joined the roadmap
+            this.Version = 2;
+            this.Save();
+        }
+    }
 
     // ---- Shopping list ----
     public List<ShoppingEntry> ShoppingList { get; set; } = new();
@@ -64,17 +78,27 @@ public sealed class Configuration : IPluginConfiguration
     // ---- Roadmap ----
     public int RoadmapGoal { get; set; } = 50;
 
-    /// <summary>Jobs levelled together by the roadmap (CRP..CUL, MIN, BTN by default).</summary>
-    public HashSet<uint> RoadmapJobs { get; set; } = new() { 8, 9, 10, 11, 12, 13, 14, 15, 16, 17 };
+    /// <summary>Jobs levelled together by the roadmap (all crafters and gatherers by default).</summary>
+    public HashSet<uint> RoadmapJobs { get; set; } = new() { 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18 };
 
     public int RoadmapBracket { get; set; } = 5;
 
     public bool RoadmapGatherVendorItems { get; set; } = true;
 
+    /// <summary>Plan gear upgrades, crafting them where possible.</summary>
+    public bool RoadmapGear { get; set; } = true;
+
     public float ItemsPerGather { get; set; } = 1.5f;
 
     /// <summary>Roadmap checklist ticks, keyed "stage:step".</summary>
     public HashSet<string> RoadmapDone { get; set; } = new();
+
+    // ---- Surplus ----
+    /// <summary>A market listing has to beat the vendor by this much gil to be worth the time.</summary>
+    public int MinListingProfit { get; set; } = 3000;
+
+    /// <summary>Most items to suggest listing at once (a retainer holds 20).</summary>
+    public int MaxListings { get; set; } = 10;
 
     // ---- EXP learning ----
     public Dictionary<uint, List<ExpSample>> ExpSamples { get; set; } = new();

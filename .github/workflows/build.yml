@@ -1,0 +1,54 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Get Dalamud
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://goatcorp.github.io/dalamud-distrib/latest.zip -OutFile dalamud.zip
+          Expand-Archive dalamud.zip -DestinationPath dalamud
+
+      - name: Check that the versions match
+        id: version
+        run: |
+          project=$(sed -n 's/.*<Version>\(.*\)<\/Version>.*/\1/p' HandMeDowns/HandMeDowns.csproj | tr -d '\r')
+          listed=$(jq -r '.[0].AssemblyVersion' repo.json | tr -d '\r')
+          if [ "$project" != "$listed" ]; then
+            echo "::error::HandMeDowns.csproj is $project but repo.json is $listed"
+            exit 1
+          fi
+          echo "version=$project" >> "$GITHUB_OUTPUT"
+
+      - name: Build
+        run: dotnet build HandMeDowns.sln -c Release "-p:DalamudLibPath=$(pwd -W)/dalamud/"
+
+      - name: Publish release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ steps.version.outputs.version }}
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "$TAG is already released"
+            exit 0
+          fi
+          gh release create "$TAG" HandMeDowns/bin/x64/Release/HandMeDowns/latest.zip --target "$GITHUB_SHA" --title "$TAG" --generate-notes

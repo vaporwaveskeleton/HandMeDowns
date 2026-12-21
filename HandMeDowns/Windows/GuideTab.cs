@@ -15,7 +15,7 @@ public sealed partial class MainWindow
         if (this.guideJob == 0)
             this.guideJob = DefaultJob(_ => true, 0);
 
-        ImGui.TextWrapped("Your Disciples of the Hand and Land at a glance. Click a row for leves and tips for that job.");
+        ImGui.TextWrapped("Your Disciples of the Hand and Land at a glance. Click a row for class quests, leves and tips for that job.");
         ImGui.Spacing();
 
         if (ImGui.BeginTable("##jobs", 5, ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerH | ImGuiTableFlags.SizingStretchProp))
@@ -95,6 +95,8 @@ public sealed partial class MainWindow
         ImGui.AlignTextToFramePadding();
         ImGui.Text($"{job2.Name} - level {lv}");
 
+        this.UpdateRoadmap();
+        this.DrawClassQuests(job2, lv);
         this.DrawLeves(job2, lv);
 
         if (ImGui.CollapsingHeader($"Tips for level {lv}", ImGuiTreeNodeFlags.DefaultOpen))

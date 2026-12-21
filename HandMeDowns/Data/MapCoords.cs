@@ -20,6 +20,15 @@ public static class MapCoords
         return ((41f / scale * (px / 2048f)) + 1f, (41f / scale * (py / 2048f)) + 1f);
     }
 
+    /// <summary>Converts a map texture pixel to world X/Z.</summary>
+    public static (float X, float Z) PixelToWorld(short px, short py, Map map)
+    {
+        var scale = map.SizeFactor / 100f;
+        if (scale <= 0)
+            return (0, 0);
+        return (((px - 1024f) / scale) - map.OffsetX, ((py - 1024f) / scale) - map.OffsetY);
+    }
+
     private static float Convert(float value, short offset, float scale)
     {
         if (scale <= 0)
