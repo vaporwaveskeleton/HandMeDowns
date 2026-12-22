@@ -27,6 +27,7 @@ internal static class ShoppingCache
             Plugin.Config.ExpandIntermediates,
             Plugin.Config.UseInventoryForIntermediates,
             Plugin.Config.PreferVendor);
+        FarmRoute.Assign(Plugin.Data, cached.Materials.Values, FarmRoute.BestLevel(Plugin.Fighters()), Plugin.Config.Farming);
         expires = DateTime.UtcNow.AddSeconds(1);
         return cached;
     }
@@ -69,6 +70,7 @@ public sealed partial class MainWindow
         {
             (MaterialSource.Vendor, "Buy from vendors", "Most basic materials are sold by the Material Supplier in each city, and by vendors in many settlements."),
             (MaterialSource.Gather, "Gather (or buy)", "Gatherable materials. See the Gathering tab to level MIN/BTN while collecting them, or flag the node location here."),
+            (MaterialSource.Farm, "Farm from monsters", "Dropped by monsters one of your combat jobs can beat. The market board often has them too if you'd rather pay."),
             (MaterialSource.Crystal, "Shards & crystals", "Gathered alongside normal items at nodes, or bought from the market board; you also get them from retainer ventures and desynthesis."),
             (MaterialSource.Market, "Market board / other", "Not sold by NPCs or found at nodes: buy on the market board, or get them from drops, fishing, ventures or other content."),
         };
@@ -93,6 +95,9 @@ public sealed partial class MainWindow
                 if (ImGui.SmallButton("Show as a step-by-step gathering route"))
                     this.pendingTab = MainTab.Gathering;
             }
+
+            if (source == MaterialSource.Farm)
+                DrawFarmStops("list", mats.Where(m => m.Remaining > 0 && !Config.CheckedOff.Contains(m.ItemId)));
 
             this.DrawMaterialTable(source, mats);
         }
@@ -391,6 +396,8 @@ public sealed partial class MainWindow
                     ImGui.TextColored(Grey, "(also gatherable)");
                 }
 
+                DrawFarmHint(m);
+
                 break;
 
             case MaterialSource.Gather:
@@ -421,6 +428,16 @@ public sealed partial class MainWindow
 
                 break;
 
+            case MaterialSource.Farm:
+                DrawFarmHint(m);
+                if (m.AlsoVendor && Data.VendorsByItem.ContainsKey(m.ItemId))
+                {
+                    ImGui.SameLine();
+                    ImGui.TextColored(Grey, $"or {item?.VendorPrice ?? 0:N0} gil");
+                }
+
+                break;
+
             default:
                 if (item?.IsUntradable == true)
                     ImGui.TextColored(Yellow, "untradable - obtain yourself");
@@ -429,6 +446,7 @@ public sealed partial class MainWindow
                 ImGui.SameLine();
                 if (ImGui.SmallButton("Copy name"))
                     ImGui.SetClipboardText(Data.ItemName(m.ItemId));
+                DrawFarmHint(m);
                 break;
         }
     }

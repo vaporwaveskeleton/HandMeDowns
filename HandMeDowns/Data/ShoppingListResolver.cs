@@ -13,6 +13,9 @@ public enum MaterialSource
 
     /// <summary>Caught by the player's own Fisher (roadmap only).</summary>
     Fish,
+
+    /// <summary>Dropped by monsters the player's combat job can farm.</summary>
+    Farm,
 }
 
 public sealed class MaterialNeed

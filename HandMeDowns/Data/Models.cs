@@ -7,6 +7,9 @@ public enum JobKind
     Crafter,
     Gatherer,
     Fisher,
+
+    /// <summary>A Disciple of War or Magic, used to farm monster drops.</summary>
+    Combat,
 }
 
 public sealed record JobInfo(

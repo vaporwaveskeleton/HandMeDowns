@@ -47,8 +47,11 @@ Type `/handme next` for a small window with only your next steps.
 ### Gathering: fewer zones, less running around
 Turns your shopping list into a route through as few zones as possible, with the best nodes for your level and spawn times for timed ones. When crafters need materials, gathering that also levels your gatherers comes first. When it doesn't help any more, cheap materials are bought instead.
 
+### Monster farming: put your combat jobs to work
+Need Aldgoat Skins? When an ingredient drops from monsters, Hand Me Downs picks the best place to farm it: which monsters, which of your jobs to bring, how to pull them, and a backup spot in case someone got there first. Teleport and map flag included. If several things on your list drop in the same place, you make one trip. Not in the mood? Choose **Always buy** in Settings.
+
 ### Shopping List: everything you need, nothing you don't
-Breaks every craft down to raw materials, sorted by vendor, gathering, crystals and market board, with live inventory counts and the order to craft in.
+Breaks every craft down to raw materials, sorted by vendor, gathering, monster drops, crystals and market board, with live inventory counts and the order to craft in.
 
 ### Surplus: clean bags, fuller wallet
 Finds what your roadmap will never use and tells you the best way to be rid of it. You choose how much extra a market board listing has to earn to be worth your time.
@@ -77,5 +80,6 @@ Right-click any item name to copy it for a market board search, open it on Unive
 - **Your data stays with you.** Nothing goes online unless you press **Check market prices**. That asks [Universalis](https://universalis.app) for prices, sending only item ids and your home world's id.
 - Class quests stop at level 70. From there the roadmap carries on in five-level brackets.
 - Fishers are sent to the right fishing holes, but bait, weather and time of day aren't covered yet.
+- The game doesn't publish drops, so farming spots come from [FFXIV Teamcraft](https://github.com/ffxiv-teamcraft/ffxiv-teamcraft) and the wiki below. Drop rates aren't known, so it can't say how many monsters you'll need. A few drops aren't covered yet.
 - A few vendors have no position in the game data, so their items are listed without a map flag.
 - Class quest hand-in amounts come from the [Final Fantasy XIV Online Wiki](https://ffxiv.consolegameswiki.com). The plugin suggests HQ from level 25 to be safe.

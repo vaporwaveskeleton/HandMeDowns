@@ -11,6 +11,7 @@ public enum StepKind
     Market,
     Gather,
     Fish,
+    Farm,
     Craft,
 }
 
@@ -40,14 +41,16 @@ public sealed class NextSteps
     private readonly QuestProgress progress;
     private readonly Func<uint, int> level;
     private readonly Func<uint, int> count;
+    private readonly IReadOnlyList<CombatJob> fighters;
 
-    public NextSteps(GameData data, RoadmapStage stage, QuestProgress progress, Func<uint, int> level, Func<uint, int> count)
+    public NextSteps(GameData data, RoadmapStage stage, QuestProgress progress, Func<uint, int> level, Func<uint, int> count, IReadOnlyList<CombatJob>? fighters = null)
     {
         this.data = data;
         this.stage = stage;
         this.progress = progress;
         this.level = level;
         this.count = count;
+        this.fighters = fighters ?? Array.Empty<CombatJob>();
     }
 
     public List<NextAction> Build() =>
@@ -55,6 +58,7 @@ public sealed class NextSteps
             .Concat(this.ReadyQuests())
             .Concat(this.Shopping())
             .Concat(this.Gathering())
+            .Concat(this.Farming())
             .Concat(this.Crafting())
             .Concat(this.TopUps())
             .ToList();
@@ -140,7 +144,7 @@ public sealed class NextSteps
             .Where(m => m.Amount > 0)
             .ToList();
         if (market.Count > 0)
-            yield return new NextAction(StepKind.Market, "Buy on the market board", $"{this.Listing(market)}. These aren't sold by an open vendor or gathered at your level.");
+            yield return new NextAction(StepKind.Market, "Buy on the market board", $"{this.Listing(market)}. These aren't sold by an open vendor, and you can't gather or farm them yet.");
     }
 
     private IEnumerable<NextAction> Gathering()
@@ -183,6 +187,17 @@ public sealed class NextSteps
                     Job = g.Job,
                 };
             }
+        }
+    }
+
+    private IEnumerable<NextAction> Farming()
+    {
+        var wanted = this.stage.ToFarm.Select(m => (m.ItemId, Amount: this.StillNeeded(m)));
+        foreach (var stop in FarmRoute.Build(this.data, wanted, FarmRoute.BestLevel(this.fighters)))
+        {
+            var job = FarmRoute.PickJob(this.fighters, stop.Spot);
+            var title = $"Farm {this.data.MonsterNames(stop.Spot)} in {stop.Spot.Place.Zone}{(job != null ? $" as {job.Info.Name}" : string.Empty)}";
+            yield return new NextAction(StepKind.Farm, title, $"{this.Listing(stop.Items)}. {FarmRoute.Strategy(this.data, stop, job)}") { Place = stop.Spot.Place, Job = job?.Info };
         }
     }
 

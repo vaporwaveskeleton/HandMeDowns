@@ -123,6 +123,7 @@ public sealed partial class GameData
         this.LoadGear(data);
         this.LoadQuests(data);
         this.LoadVendorPlaces(data);
+        this.LoadFarming(data);
     }
 
     private void LoadJobs(IDataManager data)

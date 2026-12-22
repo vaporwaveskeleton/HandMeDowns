@@ -24,6 +24,12 @@ public sealed class RoadmapOptions
     public IReadOnlySet<uint> CompletedQuests { get; init; } = new HashSet<uint>();
 
     public bool IncludeGear { get; init; } = true;
+
+    /// <summary>When to farm monster drops instead of buying them.</summary>
+    public FarmMode Farming { get; init; } = FarmMode.WhenNotSold;
+
+    /// <summary>The player's highest combat level; 0 if they have none.</summary>
+    public int CombatLevel { get; init; }
 }
 
 /// <summary>A class quest to finish during a stage.</summary>
@@ -94,6 +100,9 @@ public sealed class RoadmapStage
 
     public IEnumerable<MaterialNeed> ToBuy => this.Resolved.Materials.Values
         .Where(m => m.Source is MaterialSource.Vendor or MaterialSource.Market);
+
+    public IEnumerable<MaterialNeed> ToFarm => this.Resolved.Materials.Values
+        .Where(m => m.Source == MaterialSource.Farm);
 
     public IEnumerable<MaterialNeed> Crystals => this.Resolved.Materials.Values
         .Where(m => m.Source == MaterialSource.Crystal);
@@ -512,6 +521,7 @@ public sealed class RoadmapPlanner
 
         foreach (var g in stage.Gatherers)
             this.BuyExcess(g, o);
+        FarmRoute.Assign(this.data, stage.Resolved.Materials.Values, o.CombatLevel, o.Farming);
 
         foreach (var g in stage.Gatherers)
         {

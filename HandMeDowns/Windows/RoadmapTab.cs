@@ -71,7 +71,7 @@ public sealed partial class MainWindow
     private void RefreshNextActions()
     {
         this.nextActions = this.roadmap is { Count: > 0 } stages
-            ? new NextSteps(Data, stages[0], this.Progress, Plugin.Exp.Level, id => this.held.GetValueOrDefault(id)).Build()
+            ? new NextSteps(Data, stages[0], this.Progress, Plugin.Exp.Level, id => this.held.GetValueOrDefault(id), Plugin.Fighters()).Build()
             : new List<NextAction>();
     }
 
@@ -79,7 +79,7 @@ public sealed partial class MainWindow
     {
         // Rebuild when options or any selected job's level change.
         var levels = string.Join(",", Config.RoadmapJobs.OrderBy(j => j).Select(j => $"{j}:{Plugin.Exp.Level(j)}"));
-        return $"{Config.RoadmapGoal}|{Config.RoadmapBracket}|{Config.RoadmapGatherVendorItems}|{Config.RoadmapGear}|{Config.ItemsPerGather}|{Config.DefaultCraftsPerLevel}|{Config.DefaultGathersPerLevel}|{levels}";
+        return $"{Config.RoadmapGoal}|{Config.RoadmapBracket}|{Config.RoadmapGatherVendorItems}|{Config.RoadmapGear}|{Config.ItemsPerGather}|{Config.DefaultCraftsPerLevel}|{Config.DefaultGathersPerLevel}|{Config.Farming}|{FarmRoute.BestLevel(Plugin.Fighters())}|{levels}";
     }
 
     /// <summary>
@@ -104,6 +104,8 @@ public sealed partial class MainWindow
             ItemsPerGather = Config.ItemsPerGather,
             CompletedQuests = this.completed,
             IncludeGear = Config.RoadmapGear,
+            Farming = Config.Farming,
+            CombatLevel = FarmRoute.BestLevel(Plugin.Fighters()),
         };
         var planner = this.Planner;
         this.roadmapTaskSignature = this.RoadmapSignature();
@@ -377,6 +379,11 @@ public sealed partial class MainWindow
             }
         }
 
+        // Monster drops, on a combat job
+        var farm = stage.ToFarm.Where(m => m.Remaining > 0).ToList();
+        if (farm.Count > 0 && this.StepCheck(stage, "farm", $"Farm monsters ({farm.Count} items, on a combat job)"))
+            DrawFarmStops($"stage{stage.Index}", farm);
+
         // Step 3 - intermediates
         var inter = stage.Resolved.Crafts.Where(c => !c.IsTarget).ToList();
         if (inter.Count > 0 && this.StepCheck(stage, "inter", $"3. Craft intermediates ({inter.Sum(c => c.Crafts)} crafts)"))
@@ -571,6 +578,8 @@ public sealed partial class MainWindow
                 ImGui.BulletText($"Class quests: {string.Join(", ", stage.Quests.Select(q => $"{q.Job.Abbreviation} {q.Quest.Level}"))}");
             if (stage.Gear.Count > 0)
                 ImGui.BulletText($"Gear: {stage.Gear.Count(g => g.Recipe != null)} pieces to craft, {stage.Gear.Count(g => g.Recipe == null)} to buy");
+            if (stage.ToFarm.Any())
+                ImGui.BulletText($"Farm: {string.Join(", ", stage.ToFarm.Select(m => $"{m.Needed} {Data.ItemName(m.ItemId)}"))}");
             ImGui.BulletText($"Buy: {stage.ToBuy.Count()} items, about {gil:N0} gil from vendors");
             if (stage.Waiting.Count > 0)
                 ImGui.TextColored(Grey, $"Waiting: {string.Join(", ", stage.Waiting.Select(j => j.Abbreviation))}");

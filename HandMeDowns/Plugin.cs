@@ -142,6 +142,26 @@ public sealed class Plugin : IDalamudPlugin
         return done;
     }
 
+    private static List<CombatJob> fighters = new();
+    private static DateTime fightersExpire;
+
+    /// <summary>The player's unlocked combat jobs and their levels, refreshed every couple of seconds.</summary>
+    internal static List<CombatJob> Fighters()
+    {
+        if (DateTime.UtcNow < fightersExpire)
+            return fighters;
+        fightersExpire = DateTime.UtcNow.AddSeconds(2);
+        var jobs = new List<CombatJob>();
+        foreach (var job in Data.CombatJobs)
+        {
+            var level = Exp.Level(job.Info.ClassJobId);
+            if (level > 0)
+                jobs.Add(job with { Level = level });
+        }
+
+        return fighters = FarmRoute.WithoutBaseClasses(jobs);
+    }
+
     private static readonly InventoryType[] BagContainers =
     {
         InventoryType.Inventory1, InventoryType.Inventory2, InventoryType.Inventory3, InventoryType.Inventory4,
