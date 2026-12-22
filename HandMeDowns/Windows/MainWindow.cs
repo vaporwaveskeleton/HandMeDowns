@@ -168,7 +168,7 @@ public sealed partial class MainWindow : Window, IDisposable
             ImGui.TextColored(Green, $"Sold by vendors for {item?.VendorPrice ?? 0:N0} gil");
         if (Data.Gatherables.TryGetValue(itemId, out var g))
         {
-            ImGui.TextColored(Green, $"Gatherable ({GatherJobs(g)} lv {g.MinNodeLevel})");
+            ImGui.TextColored(Green, $"Gatherable ({GatherJobs(g)} lv {g.LevelNeeded})");
             foreach (var l in g.Locations.Take(4))
                 ImGui.Text($"  {l.PlaceName} ({l.MapX:0.0}, {l.MapY:0.0}) node lv {l.NodeLevel}{(l.Timed ? " - timed" : string.Empty)}");
         }

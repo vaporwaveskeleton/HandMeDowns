@@ -37,8 +37,15 @@ public static class EorzeaTime
             return $"ET {Format(start)}-{Format(end)}, opens in {Short(RealTimeUntil(start))}";
         }
 
+        int EndOf(int s) => (s + spawn.DurationMinutes) % 1440;
+        foreach (var s in spawn.StartMinutes)
+        {
+            if (((now - s) % 1440 + 1440) % 1440 < spawn.DurationMinutes)
+                return $"up now (ET {Format(s)}-{Format(EndOf(s))}), {Short(RealTimeUntil(EndOf(s)))} left";
+        }
+
         var next = spawn.StartMinutes.OrderBy(s => ((s - now) % 1440 + 1440) % 1440).First();
-        var times = string.Join(" / ", spawn.StartMinutes.Select(Format));
+        var times = string.Join(" / ", spawn.StartMinutes.Select(s => spawn.DurationMinutes > 0 ? $"{Format(s)}-{Format(EndOf(s))}" : Format(s)));
         return $"spawns ET {times}; next in {Short(RealTimeUntil(next))}";
     }
 

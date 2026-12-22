@@ -147,6 +147,14 @@ public sealed class Plugin : IDalamudPlugin
         return done;
     }
 
+    /// <summary>The character's starting city and Grand Company; 0 for each when not known. Must be called on the framework/UI thread.</summary>
+    internal static PlayerOrigin Origin()
+    {
+        if (!PlayerState.IsLoaded)
+            return new PlayerOrigin(0, 0);
+        return new PlayerOrigin(PlayerState.StartTown.RowId, PlayerState.GrandCompany.RowId);
+    }
+
     private static List<CombatJob> fighters = new();
     private static DateTime fightersExpire;
 
@@ -164,7 +172,7 @@ public sealed class Plugin : IDalamudPlugin
                 jobs.Add(job with { Level = level });
         }
 
-        return fighters = FarmRoute.WithoutBaseClasses(jobs);
+        return fighters = FarmRoute.WithoutBaseClasses(jobs, id => QuestManager.IsQuestComplete(id));
     }
 
     private static readonly InventoryType[] BagContainers =

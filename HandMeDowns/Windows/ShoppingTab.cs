@@ -18,18 +18,24 @@ internal static class ShoppingCache
         if (cached != null && DateTime.UtcNow < expires)
             return cached;
 
+        cached = Resolve(Plugin.Config.ShoppingList);
+        FarmRoute.Assign(Plugin.Data, cached.Materials.Values, FarmRoute.BestLevel(Plugin.Fighters()), Plugin.Config.Farming);
+        expires = DateTime.UtcNow.AddSeconds(1);
+        return cached;
+    }
+
+    /// <summary>Resolves the given entries with the same options as the shopping list, without caching or assigning farm stops.</summary>
+    public static ResolvedList Resolve(IEnumerable<ShoppingEntry> entries)
+    {
         var resolver = new ShoppingListResolver(
             Plugin.Data,
             Plugin.InventoryCount,
             Plugin.Config.OnlyExpandCraftable ? CanCraft : null);
-        cached = resolver.Resolve(
-            Plugin.Config.ShoppingList,
+        return resolver.Resolve(
+            entries,
             Plugin.Config.ExpandIntermediates,
             Plugin.Config.UseInventoryForIntermediates,
             Plugin.Config.PreferVendor);
-        FarmRoute.Assign(Plugin.Data, cached.Materials.Values, FarmRoute.BestLevel(Plugin.Fighters()), Plugin.Config.Farming);
-        expires = DateTime.UtcNow.AddSeconds(1);
-        return cached;
     }
 
     public static void Invalidate() => cached = null;
@@ -47,6 +53,9 @@ public sealed partial class MainWindow
     private string lastSearch = string.Empty;
     private List<uint> searchResults = new();
     private int addQuantity = 1;
+
+    // Largest quantity a shopping list line can hold; higher values overflow the planner's craft counts.
+    private const int MaxQuantity = 9999;
 
     private void DrawShopping()
     {
@@ -115,7 +124,7 @@ public sealed partial class MainWindow
         ImGui.SameLine();
         ImGui.SetNextItemWidth(Scaled(90));
         ImGui.InputInt("qty##addqty", ref this.addQuantity);
-        this.addQuantity = Math.Max(1, this.addQuantity);
+        this.addQuantity = Math.Clamp(this.addQuantity, 1, MaxQuantity);
 
         if (this.search != this.lastSearch)
         {
@@ -259,7 +268,7 @@ public sealed partial class MainWindow
                 var q = e.Quantity;
                 if (ImGui.InputInt("##q", ref q))
                 {
-                    e.Quantity = Math.Max(1, q);
+                    e.Quantity = Math.Clamp(q, 1, MaxQuantity);
                     Config.Save();
                     ShoppingCache.Invalidate();
                 }
@@ -335,7 +344,7 @@ public sealed partial class MainWindow
         ImGui.EndTable();
     }
 
-    private void DrawMaterialTable(MaterialSource source, List<MaterialNeed> mats)
+    private void DrawMaterialTable(MaterialSource source, List<MaterialNeed> mats, string scope = "")
     {
         if (!ImGui.BeginTable($"##mats{source}", 5, ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingStretchProp))
             return;
@@ -348,7 +357,7 @@ public sealed partial class MainWindow
 
         foreach (var m in mats)
         {
-            var ticked = Config.CheckedOff.Contains(m.ItemId);
+            var ticked = IsTicked(scope, m.ItemId);
             var done = m.Remaining == 0 || ticked;
             if (done && Config.HideCompleted)
                 continue;
@@ -357,13 +366,7 @@ public sealed partial class MainWindow
             ImGui.TableNextRow();
             ImGui.TableNextColumn();
             if (ImGui.Checkbox("##tick", ref ticked))
-            {
-                if (ticked)
-                    Config.CheckedOff.Add(m.ItemId);
-                else
-                    Config.CheckedOff.Remove(m.ItemId);
-                Config.Save();
-            }
+                SetTicked(scope, m.ItemId, ticked);
 
             ImGui.TableNextColumn();
             if (done)
@@ -410,11 +413,12 @@ public sealed partial class MainWindow
                 if (Data.Gatherables.TryGetValue(m.ItemId, out var g) && g.Locations.Count > 0)
                 {
                     var jobs = GatherJobs(g);
-                    var myLevel = LevelableJobs().Where(j => j.GatheringTypes.Any(g.GatheringTypes.Contains)).Select(j => Plugin.Exp.Level(j.ClassJobId)).DefaultIfEmpty(0).Max();
-                    var loc = g.Locations.FirstOrDefault(l => !l.Timed && l.NodeLevel <= Math.Max(myLevel, 1)) ?? g.Locations[0];
-                    ImGui.TextColored(myLevel >= g.MinNodeLevel ? Green : Red, $"{jobs} {g.MinNodeLevel}");
+                    var best = LevelableJobs().Where(j => g.LocationsFor(j).Any()).OrderByDescending(j => Plugin.Exp.Level(j.ClassJobId)).FirstOrDefault();
+                    var myLevel = best != null ? Plugin.Exp.Level(best.ClassJobId) : 0;
+                    var loc = (best != null ? g.BestLocations(best, Math.Max(myLevel, 1)).FirstOrDefault() : null) ?? g.Locations[0];
+                    ImGui.TextColored(myLevel >= g.LevelNeeded ? Green : Red, $"{jobs} {g.LevelNeeded}");
                     if (ImGui.IsItemHovered())
-                        ImGui.SetTooltip(myLevel >= g.MinNodeLevel ? "You can gather this." : $"Your gatherer is level {myLevel}; this needs {g.MinNodeLevel}. Buy it on the market board or level up first.");
+                        ImGui.SetTooltip(myLevel >= g.LevelNeeded ? "You can gather this." : $"Your gatherer is level {myLevel}; this needs {g.LevelNeeded}. Buy it on the market board or level up first.");
                     ImGui.SameLine();
                     if (ImGui.SmallButton($"{loc.PlaceName}{(loc.Timed ? " (timed)" : string.Empty)}"))
                         OpenMap(loc);

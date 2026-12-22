@@ -19,6 +19,8 @@ public sealed partial class MainWindow
     private bool routeByGatherer;
 
     private HashSet<uint> completed = new();
+    private PlayerOrigin origin = new(0, 0);
+    private QuestProgress? progress;
     private Dictionary<uint, int> held = new();
     private DateTime nextStatePoll = DateTime.MinValue;
     private int stateHash;
@@ -31,7 +33,8 @@ public sealed partial class MainWindow
 
     internal bool RoadmapBusy => this.roadmap == null;
 
-    internal QuestProgress Progress => new(Data, this.completed);
+    /// <summary>Kept until the next poll, so its answers are only worked out once.</summary>
+    internal QuestProgress Progress => this.progress ??= new QuestProgress(Data, this.completed, this.origin);
 
     /// <summary>
     /// Keeps the plan in step with the game: rebuilds when options, levels, quests, EXP or inventory
@@ -45,9 +48,12 @@ public sealed partial class MainWindow
         {
             this.nextStatePoll = now.AddSeconds(2);
             this.completed = Plugin.CompletedQuests();
+            this.origin = Plugin.Origin();
+            this.progress = null;
             this.held = Plugin.InventorySnapshot();
             var hash = new HashCode();
             hash.Add(this.completed.Count);
+            hash.Add(this.origin);
             foreach (var (id, n) in this.held.OrderBy(kv => kv.Key))
             {
                 hash.Add(id);
@@ -71,7 +77,7 @@ public sealed partial class MainWindow
     private void RefreshNextActions()
     {
         this.nextActions = this.roadmap is { Count: > 0 } stages
-            ? new NextSteps(Data, stages[0], this.Progress, Plugin.Exp.Level, id => this.held.GetValueOrDefault(id), Plugin.Fighters()).Build()
+            ? new NextSteps(Data, stages[0], this.Progress, Plugin.Exp.Level, id => this.held.GetValueOrDefault(id), Plugin.Fighters(), Plugin.ClientState.TerritoryType).Build()
             : new List<NextAction>();
     }
 
@@ -79,7 +85,7 @@ public sealed partial class MainWindow
     {
         // Rebuild when options or any selected job's level change.
         var levels = string.Join(",", Config.RoadmapJobs.OrderBy(j => j).Select(j => $"{j}:{Plugin.Exp.Level(j)}"));
-        return $"{Config.RoadmapGoal}|{Config.RoadmapBracket}|{Config.RoadmapGatherVendorItems}|{Config.RoadmapGear}|{Config.ItemsPerGather}|{Config.DefaultCraftsPerLevel}|{Config.DefaultGathersPerLevel}|{Config.Farming}|{FarmRoute.BestLevel(Plugin.Fighters())}|{levels}";
+        return $"{Config.RoadmapGoal}|{Config.RoadmapBracket}|{Config.RoadmapGatherVendorItems}|{Config.RoadmapGear}|{Config.ItemsPerGather}|{Config.DefaultCraftsPerLevel}|{Config.DefaultGathersPerLevel}|{Config.AllowCraftedIngredientsInPlan}|{Config.Farming}|{FarmRoute.BestLevel(Plugin.Fighters())}|{levels}";
     }
 
     /// <summary>
@@ -103,6 +109,7 @@ public sealed partial class MainWindow
             GatherVendorItems = Config.RoadmapGatherVendorItems,
             ItemsPerGather = Config.ItemsPerGather,
             CompletedQuests = this.completed,
+            Origin = this.origin,
             IncludeGear = Config.RoadmapGear,
             Farming = Config.Farming,
             CombatLevel = FarmRoute.BestLevel(Plugin.Fighters()),
@@ -135,7 +142,18 @@ public sealed partial class MainWindow
         }
 
         this.roadmap = task.Result;
-        currentStage = this.roadmap.FirstOrDefault();
+
+        // Only the current stage's ticks are kept, so a later pass over the same level starts unticked.
+        var first = this.roadmap.FirstOrDefault();
+        var prefix = first != null ? $"t{first.Target}:" : null;
+        var stale = Config.RoadmapDone.Where(k => prefix == null || !k.StartsWith(prefix, StringComparison.Ordinal)).ToList();
+        if (stale.Count > 0 && Plugin.PlayerState.IsLoaded)
+        {
+            Config.RoadmapDone.ExceptWith(stale);
+            Config.Save();
+        }
+
+        currentStage = first;
         this.roadmapSignature = this.roadmapTaskSignature;
         this.RefreshNextActions();
     }
@@ -336,7 +354,7 @@ public sealed partial class MainWindow
             if (buy.Count == 0)
                 ImGui.TextColored(Grey, "Nothing to buy.");
             else
-                this.DrawMaterialTable(MaterialSource.Vendor, buy);
+                this.DrawMaterialTable(MaterialSource.Vendor, buy, $"t{stage.Target}");
         }
 
         // Step 2 - gather
@@ -358,7 +376,7 @@ public sealed partial class MainWindow
                         g.Materials.Select(m => new RouteRequest(m, g.Job, System.Math.Max(g.Target, g.StartLevel)))));
                 }
 
-                DrawRoute($"stage{stage.Index}", this.stageRoute);
+                DrawRoute($"stage{stage.Index}", this.stageRoute, $"t{stage.Target}");
                 foreach (var g in stage.Gatherers)
                 {
                     if (g.Job.Kind == JobKind.Fisher)
@@ -375,8 +393,8 @@ public sealed partial class MainWindow
             var crystals = stage.Crystals.Where(m => m.Remaining > 0).ToList();
             if (crystals.Count > 0)
             {
-                ImGui.TextColored(Grey, "Shards and crystals (you'll pick many up while gathering; buy the rest):");
-                this.DrawMaterialTable(MaterialSource.Crystal, crystals);
+                ImGui.TextColored(Grey, "Shards and crystals (also on the route above; buy them if you'd rather not gather):");
+                this.DrawMaterialTable(MaterialSource.Crystal, crystals, $"t{stage.Target}");
             }
         }
 
@@ -391,8 +409,8 @@ public sealed partial class MainWindow
         }
 
         // Step 3 - intermediates
-        var inter = stage.Resolved.Crafts.Where(c => !c.IsTarget).ToList();
-        if (inter.Count > 0 && this.StepCheck(stage, "inter", $"3. Craft intermediates ({inter.Sum(c => c.Crafts)} crafts)"))
+        var inter = stage.Resolved.Crafts.Where(c => c.ForOthers > 0).ToList();
+        if (inter.Count > 0 && this.StepCheck(stage, "inter", $"3. Craft intermediates ({inter.Sum(c => c.ForOthers)} crafts)"))
         {
             ImGui.TextColored(Grey, "These feed the next step, and they give EXP to the crafter who makes them (already counted below).");
             this.DrawCraftList(inter);
@@ -429,7 +447,7 @@ public sealed partial class MainWindow
             {
                 ImGui.TableSetupColumn("Material", ImGuiTableColumnFlags.WidthStretch, 3);
                 ImGui.TableSetupColumn("Need / Have", ImGuiTableColumnFlags.WidthFixed, Scaled(90));
-                ImGui.TableSetupColumn("Node lv", ImGuiTableColumnFlags.WidthFixed, Scaled(55));
+                ImGui.TableSetupColumn("Level", ImGuiTableColumnFlags.WidthFixed, Scaled(55));
                 ImGui.TableSetupColumn("Where (click to flag)", ImGuiTableColumnFlags.WidthStretch, 4);
                 foreach (var m in g.Materials)
                 {
@@ -471,7 +489,7 @@ public sealed partial class MainWindow
             var star = g.GathersLearned ? string.Empty : "*";
             if (g.TopUp > 0)
             {
-                ImGui.TextColored(Yellow, $"Materials cover ≈ {g.GathersFromMaterials} of the ≈ {g.GathersNeeded}{star} gathers {g.Job.Abbreviation} needs. Top up with ≈ {g.TopUp} more at your best {(g.Job.Kind == JobKind.Fisher ? "fishing hole" : "node")}.");
+                ImGui.TextColored(Yellow, $"Materials cover ≈ {g.GathersCovered} of the ≈ {g.GathersNeeded}{star} gathers {g.Job.Abbreviation} needs. Top up with ≈ {g.TopUp} more at your best {(g.Job.Kind == JobKind.Fisher ? "fishing hole" : "node")}.");
                 if (g.GetAhead.Count > 0)
                 {
                     ImGui.TextColored(Grey, "Best top-up: get ahead on next stage's materials:");
@@ -516,7 +534,7 @@ public sealed partial class MainWindow
             ImGui.TableNextColumn();
             ItemLabel(c.Recipe.ResultItemId);
             ImGui.TableNextColumn();
-            ImGui.Text(c.Crafts.ToString());
+            ImGui.Text(c.ForOthers.ToString());
             ImGui.TableNextColumn();
             ImGui.Text(Plugin.InventoryCount(c.Recipe.ResultItemId).ToString());
             ImGui.PopID();
@@ -573,20 +591,20 @@ public sealed partial class MainWindow
     private void DrawStageSummary(RoadmapStage stage)
     {
         ImGui.PushID(stage.Index);
-        var gil = stage.ToBuy.Where(m => m.Source == MaterialSource.Vendor).Sum(m => (long)m.Needed * (Data.Item(m.ItemId)?.VendorPrice ?? 0));
+        var gil = stage.ToBuy.Where(m => m.Source == MaterialSource.Vendor).Sum(m => (long)m.Remaining * (Data.Item(m.ItemId)?.VendorPrice ?? 0));
         if (ImGui.TreeNode($"Stage {stage.Index}: to level {stage.Target}###st{stage.Index}"))
         {
             foreach (var g in stage.Gatherers.Where(g => g.Target > g.StartLevel))
-                ImGui.BulletText($"{g.Job.Abbreviation} {g.StartLevel} → {g.Target}: {g.Materials.Sum(m => m.Needed)} materials (≈ {g.GathersFromMaterials} gathers) + ≈ {g.TopUp} top-up");
+                ImGui.BulletText($"{g.Job.Abbreviation} {g.StartLevel} → {g.Target}: {g.Materials.Sum(m => m.Remaining)} materials (≈ {g.GathersFromMaterials} gathers) + ≈ {g.TopUp} top-up");
             foreach (var c in stage.Crafters)
                 ImGui.BulletText($"{c.Job.Abbreviation} {c.StartLevel} → {c.Target}: {c.Crafts} crafts{(c.Credited > 0 ? $" (+{c.Credited} via intermediates)" : string.Empty)}");
             if (stage.Quests.Count > 0)
                 ImGui.BulletText($"Class quests: {string.Join(", ", stage.Quests.Select(q => $"{q.Job.Abbreviation} {q.Quest.Level}"))}");
             if (stage.Gear.Count > 0)
                 ImGui.BulletText($"Gear: {stage.Gear.Count(g => g.Recipe != null)} pieces to craft, {stage.Gear.Count(g => g.Recipe == null)} to buy");
-            if (stage.ToFarm.Any())
-                ImGui.BulletText($"Farm: {string.Join(", ", stage.ToFarm.Select(m => $"{m.Needed} {Data.ItemName(m.ItemId)}"))}");
-            ImGui.BulletText($"Buy: {stage.ToBuy.Count()} items, about {gil:N0} gil from vendors");
+            if (stage.ToFarm.Any(m => m.Remaining > 0))
+                ImGui.BulletText($"Farm: {string.Join(", ", stage.ToFarm.Where(m => m.Remaining > 0).Select(m => $"{m.Remaining} {Data.ItemName(m.ItemId)}"))}");
+            ImGui.BulletText($"Buy: {stage.ToBuy.Count(m => m.Remaining > 0)} items, about {gil:N0} gil from vendors");
             if (stage.Waiting.Count > 0)
                 ImGui.TextColored(Grey, $"Waiting: {string.Join(", ", stage.Waiting.Select(j => j.Abbreviation))}");
             ImGui.TreePop();

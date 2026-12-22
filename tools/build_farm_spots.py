@@ -80,7 +80,9 @@ def main(teamcraft, sheets, out):
         for mob in sorted(mobs):
             for p in monsters.get(str(mob), {}).get("positions", []):
                 level, hp = p.get("level") or 0, p.get("hp") or 0
-                if p.get("fate") or not level or not open_world(p) or hp > 4 * normal[level]:
+                # A level with no normal sample has no health limit, so keep its monsters.
+                normal_hp = normal.get(level)
+                if p.get("fate") or not level or not open_world(p) or (normal_hp is not None and hp > 4 * normal_hp):
                     continue
                 known = spawns[(p["map"], level)]
                 if all(math.hypot(p["x"] - x, p["y"] - y) >= SAME_SPAWN for x, y, _ in known):

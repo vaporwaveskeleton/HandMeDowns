@@ -60,8 +60,8 @@ public static class Guidance
             "Once you've crafted a recipe successfully enough, Quick Synthesis lets you batch NQ crafts while you do something else. Lower EXP per craft but nearly zero effort.",
             1, 100),
         new("Become a specialist",
-            "From level 70 you can become a specialist on up to three crafters for special recipes and scrip exchanges.",
-            70, 100),
+            "From level 55 you can become a specialist on up to three crafters for special recipes and scrip exchanges. The quest 'Beloved of the Builder' in Mor Dhona unlocks it.",
+            55, 100),
     };
 
     public static readonly Tip[] Gatherer =

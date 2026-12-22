@@ -40,19 +40,12 @@ public static class GatherRoute
             if (r.Need.Remaining <= 0 || !data.Gatherables.TryGetValue(r.Need.ItemId, out var src))
                 continue;
 
-            // Locations this gatherer can use: within level, regular nodes preferred.
-            var usable = src.Locations
-                .Where(l => l.NodeLevel <= r.LevelCap && JobCanWork(r.Job, src))
-                .ToList();
-            var above = false;
-            if (usable.Count == 0)
-            {
-                usable = src.Locations.ToList();
-                above = true;
-            }
+            // The nodes this gatherer should use at their level; the item is above them when it needs a higher level.
+            var locs = src.BestLocations(r.Job, r.LevelCap);
+            if (locs.Count == 0)
+                continue;
 
-            var regular = usable.Where(l => !l.Timed).ToList();
-            options.Add((r, regular.Count > 0 ? regular : usable, above));
+            options.Add((r, locs, src.LevelNeeded > r.LevelCap));
         }
 
         // Greedy set cover: repeatedly take the zone that serves the most remaining materials.
@@ -101,8 +94,6 @@ public static class GatherRoute
             .ThenBy(s => s.Zone)
             .ToList();
     }
-
-    private static bool JobCanWork(JobInfo job, GatherSource src) => src.GatheringTypes.Overlaps(job.GatheringTypes);
 
     internal static string ZoneName(string label)
     {

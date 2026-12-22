@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Dalamud.Plugin.Services;
+using Lumina.Excel;
 using Lumina.Excel.Sheets;
 
 namespace HandMeDowns.Data;
@@ -26,6 +27,9 @@ public sealed partial class GameData
 
     /// <summary>The aetheryte the game associates with a zone, for zones without one of their own.</summary>
     public Dictionary<uint, AetheryteInfo> HomeAetheryte { get; } = new();
+
+    /// <summary>Region (PlaceName row, for example La Noscea) of each territory.</summary>
+    public Dictionary<uint, uint> TerritoryRegions { get; } = new();
 
     public Dictionary<uint, List<VendorInfo>> VendorsByItem { get; } = new();
     public List<FishingHole> FishingHoles { get; } = new();
@@ -103,7 +107,7 @@ public sealed partial class GameData
 
     /// <summary>Level needed to gather or catch an item.</summary>
     public int GatherLevel(uint itemId) =>
-        this.Gatherables.TryGetValue(itemId, out var g) ? g.MinNodeLevel
+        this.Gatherables.TryGetValue(itemId, out var g) ? g.LevelNeeded
         : this.Fishables.TryGetValue(itemId, out var f) ? f.Min(h => h.Level)
         : 1;
 
@@ -229,7 +233,12 @@ public sealed partial class GameData
                 r.Quest.RowId != 0,
                 r.ExpRewarded,
                 r.CanHq,
-                ingredients);
+                ingredients)
+            {
+                NeedsSpecialGear = r.ItemRequired.RowId != 0 || r.StatusRequired.RowId != 0,
+                ForDelivery = ingredients.Any(i => this.Item(i.ItemId)?.IsUntradable == true)
+                    || (this.Items[result].IsUntradable && r.ItemResult.ValueNullable?.AlwaysCollectable != true),
+            };
 
             this.Recipes[info.RecipeId] = info;
             if (!this.RecipesByResult.TryGetValue(result, out var byResult))
@@ -264,7 +273,8 @@ public sealed partial class GameData
         var pointsByBase = new Dictionary<uint, List<GatheringPoint>>();
         foreach (var gp in data.GetExcelSheet<GatheringPoint>())
         {
-            if (gp.TerritoryType.RowId == 0)
+            // Territories 0 and 1 are placeholders with no zone name and no map.
+            if (gp.TerritoryType.RowId <= 1)
                 continue;
             var baseId = gp.GatheringPointBase.RowId;
             if (!pointsByBase.TryGetValue(baseId, out var list))
@@ -280,71 +290,110 @@ public sealed partial class GameData
             if (!pointsByBase.TryGetValue(pb.RowId, out var points))
                 continue;
 
-            var coords = exported.GetRowOrDefault(pb.RowId);
-
             foreach (var itemRef in pb.Item)
             {
                 if (itemRef.RowId == 0 || !gatheringItems.TryGetRow(itemRef.RowId, out var gi))
                     continue;
-                var itemId = gi.Item.RowId;
-                if (itemId == 0 || !this.Items.ContainsKey(itemId))
-                    continue;
-
-                if (!this.Gatherables.TryGetValue(itemId, out var src))
-                {
-                    src = new GatherSource
-                    {
-                        ItemId = itemId,
-                        ItemLevel = gi.GatheringItemLevel.ValueNullable?.GatheringItemLevel ?? pb.GatheringLevel,
-                        Hidden = gi.IsHidden,
-                    };
-                    this.Gatherables[itemId] = src;
-                }
-
-                src.GatheringTypes.Add(type);
 
                 foreach (var gp in points)
-                {
-                    var t = transient.GetRowOrDefault(gp.RowId);
-                    var timed = t != null && (t.Value.GatheringRarePopTimeTable.RowId != 0 || IsEphemeral(t.Value));
-                    var spawn = timed ? SpawnOf(t!.Value) : null;
-                    if (!timed)
-                        src.MinNodeLevel = Math.Min(src.MinNodeLevel, pb.GatheringLevel);
+                    this.AddGatherLocation(exported, transient, gi, pb, gp);
+            }
+        }
 
-                    var territory = gp.TerritoryType.ValueNullable;
-                    if (territory == null)
-                        continue;
-                    var placeName = gp.PlaceName.ValueNullable?.Name.ExtractText();
-                    var zoneName = territory.Value.PlaceName.ValueNullable?.Name.ExtractText() ?? "?";
-                    var label = string.IsNullOrEmpty(placeName) || placeName == zoneName ? zoneName : $"{zoneName} — {placeName}";
+        // Hidden items are not in any node's item slots. GatheringItemPoint lists the nodes they appear at.
+        foreach (var rows in data.GetSubrowExcelSheet<GatheringItemPoint>())
+        {
+            if (!gatheringItems.TryGetRow(rows.RowId, out var gi))
+                continue;
+            foreach (var row in rows)
+            {
+                var gp = row.GatheringPoint.ValueNullable;
+                if (gp == null || gp.Value.TerritoryType.RowId <= 1)
+                    continue;
+                var pb = gp.Value.GatheringPointBase.ValueNullable;
+                if (pb == null || pb.Value.GatheringType.RowId > 3) // spearfishing etc.
+                    continue;
 
-                    if (src.Locations.Any(l => l.TerritoryId == territory.Value.RowId && l.PlaceName == label && l.NodeLevel == pb.GatheringLevel))
-                        continue;
-
-                    var map = territory.Value.Map.ValueNullable;
-                    float wx = coords?.X ?? 0, wz = coords?.Y ?? 0;
-                    var (mx, my) = map != null ? MapCoords.WorldToMap(wx, wz, map.Value) : (0f, 0f);
-
-                    src.Locations.Add(new NodeLocation(
-                        territory.Value.RowId,
-                        territory.Value.Map.RowId,
-                        label,
-                        wx,
-                        wz,
-                        mx,
-                        my,
-                        pb.GatheringLevel,
-                        timed,
-                        spawn));
-                }
-
-                if (src.MinNodeLevel == int.MaxValue && src.Locations.Count > 0)
-                    src.MinNodeLevel = src.Locations.Min(l => l.NodeLevel);
+                this.AddGatherLocation(exported, transient, gi, pb.Value, gp.Value);
             }
         }
 
         foreach (var src in this.Gatherables.Values)
+        {
+            if (src.MinNodeLevel == int.MaxValue && src.Locations.Count > 0)
+                src.MinNodeLevel = src.Locations.Min(l => l.NodeLevel);
             src.Locations.Sort((a, b) => a.Timed != b.Timed ? a.Timed.CompareTo(b.Timed) : a.NodeLevel.CompareTo(b.NodeLevel));
+        }
+
+        // Items with no place to gather them are not shown as gatherable.
+        foreach (var id in this.Gatherables.Where(kv => kv.Value.Locations.Count == 0).Select(kv => kv.Key).ToList())
+            this.Gatherables.Remove(id);
+    }
+
+    /// <summary>Records one node that yields an item, creating the item's source the first time it is seen.</summary>
+    private void AddGatherLocation(
+        ExcelSheet<ExportedGatheringPoint> exported,
+        ExcelSheet<GatheringPointTransient> transient,
+        GatheringItem gi,
+        GatheringPointBase pb,
+        GatheringPoint gp)
+    {
+        var itemId = gi.Item.RowId;
+        if (itemId == 0 || !this.Items.ContainsKey(itemId))
+            return;
+
+        var type = (int)pb.GatheringType.RowId;
+        if (!this.Gatherables.TryGetValue(itemId, out var src))
+        {
+            src = new GatherSource
+            {
+                ItemId = itemId,
+                ItemLevel = gi.GatheringItemLevel.ValueNullable?.GatheringItemLevel ?? pb.GatheringLevel,
+                Hidden = gi.IsHidden,
+            };
+            this.Gatherables[itemId] = src;
+        }
+
+        src.GatheringTypes.Add(type);
+
+        var t = transient.GetRowOrDefault(gp.RowId);
+        var timed = t != null && (t.Value.GatheringRarePopTimeTable.RowId != 0 || IsEphemeral(t.Value));
+        var spawn = timed ? SpawnOf(t!.Value) : null;
+        if (!timed)
+            src.MinNodeLevel = Math.Min(src.MinNodeLevel, pb.GatheringLevel);
+
+        var territory = gp.TerritoryType.ValueNullable;
+        if (territory == null)
+            return;
+        var placeName = gp.PlaceName.ValueNullable?.Name.ExtractText();
+        var zoneName = territory.Value.PlaceName.ValueNullable?.Name.ExtractText() ?? "?";
+        var label = string.IsNullOrEmpty(placeName) || placeName == zoneName ? zoneName : $"{zoneName} — {placeName}";
+
+        // The same place with a different node kind is a different location (a Miner cannot use a Botanist's node).
+        if (src.Locations.Any(l => l.TerritoryId == territory.Value.RowId && l.PlaceName == label && l.NodeLevel == pb.GatheringLevel && l.GatheringType == type))
+            return;
+
+        var coords = exported.GetRowOrDefault(pb.RowId);
+        var map = territory.Value.Map.ValueNullable;
+        float wx = coords?.X ?? 0, wz = coords?.Y ?? 0;
+        var (mx, my) = map != null ? MapCoords.WorldToMap(wx, wz, map.Value) : (0f, 0f);
+
+        // Special zones such as the Diadem are not part of the ordinary open world.
+        var openWorld = territory.Value.TerritoryIntendedUse.RowId <= LastWalkableUse;
+
+        src.Locations.Add(new NodeLocation(
+            territory.Value.RowId,
+            territory.Value.Map.RowId,
+            label,
+            wx,
+            wz,
+            mx,
+            my,
+            pb.GatheringLevel,
+            type,
+            openWorld,
+            timed,
+            spawn));
     }
 
     /// <summary>Nearest aetheryte in the same zone as a node, by map distance.</summary>
@@ -383,6 +432,7 @@ public sealed partial class GameData
         if (pop == null)
             return null;
         var starts = new List<int>();
+        var longest = 0;
         for (var i = 0; i < pop.Value.StartTime.Count; i++)
         {
             var s = pop.Value.StartTime[i];
@@ -392,9 +442,10 @@ public sealed partial class GameData
             if (s >= 2400 || starts.Contains(HhmmToMinutes(s)))
                 continue;
             starts.Add(HhmmToMinutes(s));
+            longest = Math.Max(longest, HhmmToMinutes(duration));
         }
 
-        return starts.Count > 0 ? new SpawnInfo(starts.OrderBy(x => x).ToArray(), null) : null;
+        return starts.Count > 0 ? new SpawnInfo(starts.OrderBy(x => x).ToArray(), null, longest) : null;
     }
 
     private void LoadAetherytes(IDataManager data)
@@ -437,6 +488,7 @@ public sealed partial class GameData
         var byId = this.AetherytesByTerritory.Values.SelectMany(l => l).ToDictionary(a => a.AetheryteId);
         foreach (var t in data.GetExcelSheet<TerritoryType>())
         {
+            this.TerritoryRegions[t.RowId] = t.PlaceNameRegion.RowId;
             if (byId.TryGetValue(t.Aetheryte.RowId, out var home))
                 this.HomeAetheryte[t.RowId] = home;
         }
@@ -520,9 +572,10 @@ public sealed partial class GameData
             exp.Add(row.ExpToNext);
         }
 
-        this.ExpToNext = exp.ToArray();
-
         var maxRecipe = this.Recipes.Values.Where(r => r.Stars == 0).Select(r => r.Level).DefaultIfEmpty(100).Max();
-        this.MaxLevel = Math.Max(maxRecipe, this.ExpToNext.Length);
+        // The sheet has a number for the level cap itself too. Leaving it out makes ExpForLevel(MaxLevel) 0,
+        // which is how the rest of the plugin recognises a finished job.
+        this.MaxLevel = Math.Min(maxRecipe, exp.Count - 1);
+        this.ExpToNext = exp.Take(this.MaxLevel).ToArray();
     }
 }

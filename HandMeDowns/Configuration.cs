@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Dalamud.Configuration;
 using HandMeDowns.Data;
+using Newtonsoft.Json;
 
 namespace HandMeDowns;
 
@@ -86,6 +87,8 @@ public sealed class Configuration : IPluginConfiguration
     public int RoadmapGoal { get; set; } = 50;
 
     /// <summary>Jobs levelled together by the roadmap (all crafters and gatherers by default).</summary>
+    // Replace, not merge: otherwise the default set would be added back to the saved jobs on load.
+    [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)]
     public HashSet<uint> RoadmapJobs { get; set; } = new() { 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18 };
 
     public int RoadmapBracket { get; set; } = 5;
@@ -97,7 +100,7 @@ public sealed class Configuration : IPluginConfiguration
 
     public float ItemsPerGather { get; set; } = 1.5f;
 
-    /// <summary>Roadmap checklist ticks, keyed "stage:step".</summary>
+    /// <summary>Roadmap ticks for the current stage only: "t{target}:{step}" for step checkboxes and "t{target}:item{itemId}" for route ticks. Keys of other stages are removed when the roadmap is rebuilt.</summary>
     public HashSet<string> RoadmapDone { get; set; } = new();
 
     // ---- Surplus ----

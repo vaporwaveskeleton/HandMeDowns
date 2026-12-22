@@ -17,6 +17,9 @@ public sealed class MarketPrices : IDisposable
 {
     private const int ItemsPerRequest = 100;
 
+    // The server works out how fast an item sells from the sales it's asked for, so asking for none means it never sells.
+    private const int SalesPerItem = 50;
+
     private readonly HttpClient http = new() { Timeout = TimeSpan.FromSeconds(20) };
     private readonly CancellationTokenSource stop = new();
     private readonly ConcurrentDictionary<uint, MarketPrice> prices = new();
@@ -42,8 +45,12 @@ public sealed class MarketPrices : IDisposable
             {
                 foreach (var chunk in ids.Chunk(ItemsPerRequest))
                 {
-                    var url = $"https://universalis.app/api/v2/{worldId}/{string.Join(',', chunk)}?listings=1&entries=0";
-                    foreach (var (id, price) in Parse(await this.http.GetStringAsync(url, this.stop.Token).ConfigureAwait(false)))
+                    var url = $"https://universalis.app/api/v2/{worldId}/{string.Join(',', chunk)}?listings=1&entries={SalesPerItem}";
+                    var parsed = Parse(await this.http.GetStringAsync(url, this.stop.Token).ConfigureAwait(false));
+                    // An item that is no longer listed must not keep its old price.
+                    foreach (var id in chunk.Where(id => !parsed.ContainsKey(id)))
+                        this.prices.TryRemove(id, out _);
+                    foreach (var (id, price) in parsed)
                         this.prices[id] = price;
                 }
 
