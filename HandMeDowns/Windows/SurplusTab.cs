@@ -38,7 +38,10 @@ public sealed partial class MainWindow
 
         if (this.roadmap == null)
         {
-            ImGui.TextColored(Grey, "Working out your plan…");
+            if (this.roadmapError != null)
+                ImGui.TextColored(Red, $"Couldn't build the plan: {this.roadmapError}");
+            else
+                ImGui.TextColored(Grey, "Working out your plan…");
             return;
         }
 
@@ -70,7 +73,11 @@ public sealed partial class MainWindow
         if (Plugin.Market.Error != null)
             ImGui.TextColored(Red, $"Couldn't get prices: {Plugin.Market.Error}");
         else if (Plugin.Market.Updated is { } at)
-            ImGui.TextColored(Grey, $"Prices checked at {at:t}.");
+        {
+            // Prices go stale quickly, so an old check is flagged before the player lists anything.
+            var stale = DateTime.Now - at > TimeSpan.FromHours(6);
+            ImGui.TextColored(stale ? Yellow : Grey, $"Prices checked at {at:g}.{(stale ? " Check again before you list anything." : string.Empty)}");
+        }
 
         if (this.surplus.Count == 0)
         {
@@ -87,7 +94,11 @@ public sealed partial class MainWindow
                 SurplusUse.Vendor => ("Sell to a vendor", "Sell these in one visit to any shop. Not worth a retainer slot."),
                 _ => ("No sale value", "Clear these out when you need the space."),
             };
-            if (!ImGui.CollapsingHeader($"{title} ({group.Count()}, about {group.Sum(r => r.Gil):N0} gil)###surplus{group.Key}", ImGuiTreeNodeFlags.DefaultOpen))
+            // Gil for what's in the bags now comes first; what's still coming is only mentioned when it adds more.
+            var gilNow = group.Sum(r => r.GilNow);
+            var gilAll = group.Sum(r => r.Gil);
+            var coming = gilAll > gilNow ? $", {gilAll:N0} with what's coming" : string.Empty;
+            if (!ImGui.CollapsingHeader($"{title} ({group.Count()}, about {gilNow:N0} gil now{coming})###surplus{group.Key}", ImGuiTreeNodeFlags.DefaultOpen))
                 continue;
             ImGui.TextColored(Grey, hint);
             if (!ImGui.BeginTable($"##s{group.Key}", 4, ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingStretchProp))

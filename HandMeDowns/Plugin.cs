@@ -21,12 +21,15 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] internal static IDataManager DataManager { get; private set; } = null!;
     [PluginService] internal static IPlayerState PlayerState { get; private set; } = null!;
     [PluginService] internal static IClientState ClientState { get; private set; } = null!;
+    [PluginService] internal static IObjectTable ObjectTable { get; private set; } = null!;
     [PluginService] internal static ICondition Condition { get; private set; } = null!;
     [PluginService] internal static IFramework Framework { get; private set; } = null!;
     [PluginService] internal static IGameGui GameGui { get; private set; } = null!;
     [PluginService] internal static ITextureProvider TextureProvider { get; private set; } = null!;
     [PluginService] internal static IChatGui ChatGui { get; private set; } = null!;
+    [PluginService] internal static IToastGui ToastGui { get; private set; } = null!;
     [PluginService] internal static IPluginLog Log { get; private set; } = null!;
+    [PluginService] internal static IDtrBar DtrBar { get; private set; } = null!;
 
     private static GameData? data;
 
@@ -47,6 +50,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly WindowSystem windows = new("HandMeDowns");
     private readonly MainWindow mainWindow;
     private readonly NextWindow nextWindow;
+    private readonly InfoBar infoBar;
 
     public Plugin()
     {
@@ -68,17 +72,22 @@ public sealed class Plugin : IDalamudPlugin
 
         CommandManager.AddHandler(Command, new CommandInfo(this.OnCommand)
         {
-            HelpMessage = "Open Hand Me Downs. '/handme list' = shopping list, '/handme plan' = planner, '/handme gather' = gathering, '/handme guide' = guide, '/handme roadmap' = level everything together, '/handme next' = small window with the next step, '/handme farm' = farming checklist, '/handme unlocks' = what to unlock, '/handme surplus' = what to sell.",
+            HelpMessage = "Open Hand Me Downs. '/handme list' = shopping list, '/handme plan' = planner, '/handme gather' = gathering, '/handme guide' = guide, '/handme roadmap' = level everything together, '/handme next' = small window with the next step, '/handme farm' = farming checklist, '/handme unlocks' = what to unlock, '/handme surplus' = what to sell, '/handme settings' = settings.",
         });
         CommandManager.AddHandler(ShortCommand, new CommandInfo(this.OnCommand) { HelpMessage = "Alias of /handme.", ShowInHelp = false });
 
         PluginInterface.UiBuilder.Draw += this.windows.Draw;
         PluginInterface.UiBuilder.OpenMainUi += this.OpenMain;
         PluginInterface.UiBuilder.OpenConfigUi += this.OpenSettings;
+
+        // Last, so the bar only appears once everything it reads from exists.
+        this.infoBar = new InfoBar(this.mainWindow, this.nextWindow);
     }
 
     public void Dispose()
     {
+        this.infoBar.Dispose();
+        this.nextWindow.MarkUnloading();
         PluginInterface.UiBuilder.Draw -= this.windows.Draw;
         PluginInterface.UiBuilder.OpenMainUi -= this.OpenMain;
         PluginInterface.UiBuilder.OpenConfigUi -= this.OpenSettings;
@@ -101,11 +110,17 @@ public sealed class Plugin : IDalamudPlugin
              + inv->GetInventoryItemCount(itemId, true, true, true, 0);
     }
 
+    /// <summary>Whether the player has attuned to an aetheryte. False when the game state isn't available.</summary>
+    internal static unsafe bool Attuned(uint aetheryteId)
+    {
+        var ui = FFXIVClientStructs.FFXIV.Client.Game.UI.UIState.Instance();
+        return ui != null && ui->IsAetheryteUnlocked(aetheryteId);
+    }
+
     /// <summary>A normal, player-initiated teleport (same as picking it from the Teleport menu).</summary>
     internal static unsafe void Teleport(uint aetheryteId)
     {
-        var ui = FFXIVClientStructs.FFXIV.Client.Game.UI.UIState.Instance();
-        if (ui != null && !ui->IsAetheryteUnlocked(aetheryteId))
+        if (!Attuned(aetheryteId))
         {
             ChatGui.PrintError("[Hand Me Downs] You haven't attuned to that aetheryte yet.");
             return;
@@ -153,6 +168,28 @@ public sealed class Plugin : IDalamudPlugin
         if (!PlayerState.IsLoaded)
             return new PlayerOrigin(0, 0);
         return new PlayerOrigin(PlayerState.StartTown.RowId, PlayerState.GrandCompany.RowId);
+    }
+
+    /// <summary>Leve allowances the player has built up, 0 when not known. Must be called on the framework/UI thread.</summary>
+    internal static unsafe int LeveAllowances()
+    {
+        var quests = QuestManager.Instance();
+        return quests == null ? 0 : (int)quests->NumLeveAllowances;
+    }
+
+    /// <summary>Status ids on the player (buffs and debuffs) right now. Must be called on the framework/UI thread.</summary>
+    internal static HashSet<uint> Buffs()
+    {
+        var buffs = new HashSet<uint>();
+        if (ObjectTable.LocalPlayer is not { } player)
+            return buffs;
+        foreach (var status in player.StatusList)
+        {
+            if (status.StatusId != 0)
+                buffs.Add(status.StatusId);
+        }
+
+        return buffs;
     }
 
     private static List<CombatJob> fighters = new();
@@ -256,7 +293,14 @@ public sealed class Plugin : IDalamudPlugin
             return;
         }
 
-        this.mainWindow.Show(tab ?? MainTab.Guide);
+        // A word we don't know gets a hint, rather than silently opening the guide.
+        if (tab == null)
+        {
+            ChatGui.Print($"[Hand Me Downs] I don't know \"{args.Trim()}\". Try: roadmap, next, list, plan, gather, farm, guide, unlocks, surplus or settings.");
+            return;
+        }
+
+        this.mainWindow.Show(tab.Value);
     }
 
     private void OpenMain() => this.mainWindow.Show(null);

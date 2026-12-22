@@ -93,7 +93,7 @@ public sealed partial class MainWindow
         Icon(job2.IconId, Scaled(28));
         ImGui.SameLine();
         ImGui.AlignTextToFramePadding();
-        ImGui.Text($"{job2.Name} - level {lv}");
+        ImGui.Text(Plugin.Exp.Level(job2.ClassJobId) > 0 ? $"{job2.Name} - level {lv}" : $"{job2.Name} - not unlocked");
 
         this.UpdateRoadmap();
         this.DrawClassQuests(job2, lv);
@@ -125,6 +125,7 @@ public sealed partial class MainWindow
         if (!ImGui.CollapsingHeader($"Levequests (level {current}{(next > 0 ? $", next at {next}" : string.Empty)})###leves", ImGuiTreeNodeFlags.DefaultOpen))
             return;
 
+        ImGui.TextColored(Grey, $"You have {Plugin.LeveAllowances()} of {Daily.LeveAllowanceCap} allowances.");
         if (current == 0)
         {
             ImGui.TextColored(Grey, $"Your first levequests unlock at level {next}.");
@@ -172,10 +173,19 @@ public sealed partial class MainWindow
             if (leve.TurnIns.Count > 0)
             {
                 ImGui.SameLine();
-                if (ImGui.SmallButton("Add"))
+                var origin = $"Leve: {leve.Name}";
+                if (leve.TurnIns.All(t => Config.ShoppingList.Any(e => e.ItemId == t.ItemId && e.Origin == origin)))
+                    ImGui.TextColored(Grey, "on your list");
+                else
                 {
-                    foreach (var t in leve.TurnIns)
-                        AddToShoppingList(t.ItemId, t.Amount, $"Leve: {leve.Name}");
+                    if (ImGui.SmallButton("Add"))
+                    {
+                        foreach (var t in leve.TurnIns)
+                            AddToShoppingList(t.ItemId, t.Amount, origin);
+                    }
+
+                    if (ImGui.IsItemHovered())
+                        ImGui.SetTooltip("Put the turn-in items on your shopping list.");
                 }
             }
 

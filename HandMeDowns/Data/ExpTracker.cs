@@ -182,6 +182,7 @@ public sealed class ExpTracker : IDisposable
         }
 
         // Debounce disk writes.
-        this.nextSave = DateTime.UtcNow.AddSeconds(10);
+        if (this.nextSave == DateTime.MaxValue)
+            this.nextSave = DateTime.UtcNow.AddSeconds(10);
     }
 }

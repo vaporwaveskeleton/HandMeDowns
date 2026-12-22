@@ -56,11 +56,12 @@ public sealed partial class MainWindow
 
             if (stop.Aetheryte != null)
             {
+                // The route picks the closest one; fall back to another in the zone the player can use.
+                var to = Plugin.Attuned(stop.Aetheryte.AetheryteId)
+                    ? stop.Aetheryte
+                    : Data.NearestAetheryte(stop.Items[0].Location, Plugin.Attuned)?.Aetheryte ?? stop.Aetheryte;
                 ImGui.SameLine();
-                if (ImGui.SmallButton($"Teleport: {stop.Aetheryte.Name}"))
-                    Plugin.Teleport(stop.Aetheryte.AetheryteId);
-                if (ImGui.IsItemHovered())
-                    ImGui.SetTooltip($"Nearest aetheryte to these nodes ({stop.Aetheryte.MapX:0.0}, {stop.Aetheryte.MapY:0.0}). One click = one normal teleport.");
+                TeleportButton(to, stop.TerritoryId, $"Nearest aetheryte you can use for these nodes ({to.MapX:0.0}, {to.MapY:0.0}). One click = one normal teleport.");
             }
             else
             {
@@ -75,6 +76,8 @@ public sealed partial class MainWindow
                 var ticked = IsTicked(scope, item.Need.ItemId);
                 if (ImGui.Checkbox("##t", ref ticked))
                     SetTicked(scope, item.Need.ItemId, ticked);
+                if (ImGui.IsItemHovered())
+                    ImGui.SetTooltip("Tick when you've gathered this.");
 
                 ImGui.SameLine();
                 Icon(item.Job.IconId);

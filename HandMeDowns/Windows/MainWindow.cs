@@ -199,9 +199,16 @@ public sealed partial class MainWindow : Window, IDisposable
             Util.OpenLink($"https://www.garlandtools.org/db/#item/{itemId}");
         if (Data.IsCraftable(itemId) && ImGui.Selectable("Add 1 to shopping list"))
             AddToShoppingList(itemId, 1, "Manual");
-        if (Data.Gatherables.TryGetValue(itemId, out var g) && g.Locations.Count > 0 && ImGui.Selectable("Flag nearest gathering spot on map"))
-            OpenMap(g.Locations[0]);
+        if (Data.Gatherables.TryGetValue(itemId, out var g) && g.Locations.Count > 0 && ImGui.Selectable("Flag a gathering spot on the map"))
+            OpenMap(GatherSpotToFlag(g));
         ImGui.EndPopup();
+    }
+
+    /// <summary>The spot to flag: one in the zone the player is in, else the best one for their gatherer.</summary>
+    private static NodeLocation GatherSpotToFlag(GatherSource g)
+    {
+        var here = g.Locations.FirstOrDefault(l => l.OpenWorld && l.TerritoryId == Plugin.ClientState.TerritoryType);
+        return here ?? BestGatherSpot(g).Location ?? g.Locations[0];
     }
 
     internal static string GatherJobs(GatherSource g)
@@ -226,17 +233,39 @@ public sealed partial class MainWindow : Window, IDisposable
     /// <summary>Teleport and map-flag buttons for a place.</summary>
     internal static void TravelButtons(PlaceInfo place)
     {
-        if (Data.NearestAetheryte(place) is { } aetheryte)
+        // Offer an aetheryte the player has attuned to; when there is none, name the nearest one to attune to.
+        if ((Data.NearestAetheryte(place, Plugin.Attuned) ?? Data.NearestAetheryte(place)) is { } aetheryte)
         {
-            if (ImGui.SmallButton($"Teleport: {aetheryte.Name}"))
-                Plugin.Teleport(aetheryte.AetheryteId);
-            if (ImGui.IsItemHovered())
-                ImGui.SetTooltip("One click = one normal teleport.");
+            TeleportButton(aetheryte, place.TerritoryId, "One click = one normal teleport.");
             ImGui.SameLine();
         }
 
         if (ImGui.SmallButton($"Flag on map ({place.MapX:0.0}, {place.MapY:0.0})"))
             OpenMap(place);
+    }
+
+    /// <summary>
+    /// Teleport button to an aetheryte, or grey text asking the player to attune to it first. Says
+    /// "You're in this zone" before it when the place is the zone the player is in.
+    /// </summary>
+    internal static void TeleportButton(AetheryteInfo aetheryte, uint territoryId, string tooltip)
+    {
+        if (territoryId == Plugin.ClientState.TerritoryType)
+        {
+            ImGui.TextColored(Grey, "You're in this zone");
+            ImGui.SameLine();
+        }
+
+        if (!Plugin.Attuned(aetheryte.AetheryteId))
+        {
+            ImGui.TextColored(Grey, $"Attune to {aetheryte.Name} first");
+            return;
+        }
+
+        if (ImGui.SmallButton($"Teleport: {aetheryte.Name}"))
+            Plugin.Teleport(aetheryte.AetheryteId);
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip(tooltip);
     }
 
     internal static void OpenMap(LeveInfo leve)

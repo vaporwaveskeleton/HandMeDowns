@@ -54,17 +54,19 @@ public sealed class FarmChecklist
 
     public void Clear() => this.tasks.Clear();
 
-    /// <summary>Ticks off items that have reached their target. True if anything changed.</summary>
-    public bool Update()
+    /// <summary>Ticks off items that have reached their target. Returns the items ticked off just now (empty if none).</summary>
+    public List<uint> Update()
     {
-        var changed = false;
+        var reached = new List<uint>();
         foreach (var t in this.tasks.Where(t => !t.Reached && this.count(t.ItemId) >= t.Target))
         {
+            // One the player already ticked by hand is no news.
+            if (!t.Done)
+                reached.Add(t.ItemId);
             t.Reached = t.Done = true;
-            changed = true;
         }
 
-        return changed;
+        return reached;
     }
 
     public List<(uint ItemId, int Amount)> Remaining() =>

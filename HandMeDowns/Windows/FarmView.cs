@@ -84,6 +84,7 @@ public sealed partial class MainWindow
             ImGui.TextColored(Red, $"You need a combat job at level {shown.MaxLevel} or higher.");
         else if (FarmRoute.PickJob(fighters, spot) is { } job)
             ImGui.TextColored(Grey, $"Best on {job.Info.Name} (level {job.Level})");
+        TravelButtons(shown.Place);
 
         ImGui.SetNextItemWidth(Scaled(110));
         ImGui.InputInt($"in my bags (now {Plugin.InventoryCount(itemId)})###farmamount", ref farmAmount);
