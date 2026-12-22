@@ -9,6 +9,24 @@ public sealed partial class MainWindow
 {
     private void DrawSettings()
     {
+        ImGui.TextColored(Yellow, "Windows");
+        var infoBar = Config.ShowInfoBar;
+        if (ImGui.Checkbox("Show the next step in the server info bar", ref infoBar))
+        {
+            Config.ShowInfoBar = infoBar;
+            Config.Save();
+        }
+
+        HelpMarker("The bar at the top of the screen with the clock. Click the entry to open or close the next-step window.");
+
+        var dailyHints = Config.DailyHints;
+        if (ImGui.Checkbox("Remind me of manuals, food, leve allowances and supply missions", ref dailyHints))
+        {
+            Config.DailyHints = dailyHints;
+            Config.Save();
+        }
+
+        ImGui.Spacing();
         ImGui.TextColored(Yellow, "Estimates");
         var crafts = Config.DefaultCraftsPerLevel;
         ImGui.SetNextItemWidth(Scaled(120));

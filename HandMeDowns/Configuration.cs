@@ -100,7 +100,7 @@ public sealed class Configuration : IPluginConfiguration
 
     public float ItemsPerGather { get; set; } = 1.5f;
 
-    /// <summary>Roadmap ticks for the current stage only: "t{target}:{step}" for step checkboxes and "t{target}:item{itemId}" for route ticks. Keys of other stages are removed when the roadmap is rebuilt.</summary>
+    /// <summary>Roadmap ticks for the current stage only: "c{character}:t{target}:{step}" for step checkboxes and "c{character}:t{target}:item{itemId}" for route ticks. A character's keys of other stages are removed when the roadmap is rebuilt.</summary>
     public HashSet<string> RoadmapDone { get; set; } = new();
 
     // ---- Surplus ----
@@ -109,6 +109,17 @@ public sealed class Configuration : IPluginConfiguration
 
     /// <summary>Most items to suggest listing at once (a retainer holds 20).</summary>
     public int MaxListings { get; set; } = 10;
+
+    // ---- Windows ----
+    /// <summary>Shows the next step in the server info bar, at the top of the screen.</summary>
+    public bool ShowInfoBar { get; set; } = true;
+
+    /// <summary>Whether the small next-step window was open when the player last left it.</summary>
+    public bool NextWindowOpen { get; set; }
+
+    // ---- Reminders ----
+    /// <summary>Grey reminders under "What to do next" about manuals, food, leve allowances and Grand Company supply missions.</summary>
+    public bool DailyHints { get; set; } = true;
 
     // ---- EXP learning ----
     public Dictionary<uint, List<ExpSample>> ExpSamples { get; set; } = new();

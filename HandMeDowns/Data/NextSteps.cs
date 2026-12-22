@@ -172,7 +172,7 @@ public sealed class NextSteps
                 yield return new NextAction(
                     StepKind.Gather,
                     $"Gather in {stop.Zone} as {byJob.Key.Name}",
-                    string.Join(", ", byJob.Select(i => $"{i.Need.Remaining} {this.data.ItemName(i.Need.ItemId)} ({i.Location.MapX:0.0}, {i.Location.MapY:0.0})")) + ".")
+                    string.Join(", ", byJob.Select(i => $"{i.Need.Remaining} {this.data.ItemName(i.Need.ItemId)} ({i.Location.MapX:0.0}, {i.Location.MapY:0.0}{TimedNote(i.Location)})")) + ".")
                 {
                     Place = ToPlace(first.Location, stop.Zone),
                     Job = byJob.Key,
@@ -194,6 +194,10 @@ public sealed class NextSteps
             }
         }
     }
+
+    /// <summary>Says when a timed node is up, so the player knows whether to wait for it.</summary>
+    private static string TimedNote(NodeLocation l) =>
+        !l.Timed ? string.Empty : l.Spawn != null ? $", timed node: {EorzeaTime.Describe(l.Spawn)}" : ", timed node";
 
     private IEnumerable<NextAction> Farming()
     {

@@ -19,7 +19,8 @@ public readonly record struct MarketPrice(long UnitPrice, double SoldPerDay);
 /// <param name="InBags">Spare units held now.</param>
 /// <param name="Coming">Spare units this stage will still produce.</param>
 /// <param name="SellNow">How many of <paramref name="InBags"/> the advice covers.</param>
-public sealed record SurplusRow(uint ItemId, int InBags, int Coming, int SellNow, SurplusUse Use, long Gil, string Advice);
+/// <param name="GilNow">Gil for the units already in the bags, without what's still coming.</param>
+public sealed record SurplusRow(uint ItemId, int InBags, int Coming, int SellNow, SurplusUse Use, long Gil, long GilNow, string Advice);
 
 /// <summary>
 /// Finds what the plan doesn't need and the least fussy way to turn it into gil. Only items the
@@ -137,7 +138,8 @@ public static class SurplusAdvisor
             var lv = job != null ? level(job.ClassJobId) : 0;
             if (job == null || lv < leve.Level || lv > leve.Level + 9)
                 continue;
-            return new SurplusRow(item.ItemId, spare, coming, Math.Min(spare, turnIn.Amount * (leve.Repeats + 1)), SurplusUse.Leve, leve.GilReward,
+            // The leve only pays out once the bags hold the turn-in amount.
+            return new SurplusRow(item.ItemId, spare, coming, Math.Min(spare, turnIn.Amount * (leve.Repeats + 1)), SurplusUse.Leve, leve.GilReward, spare >= turnIn.Amount ? leve.GilReward : 0,
                 $"Hand in {turnIn.Amount} for the {job.Abbreviation} levequest \"{leve.Name}\" ({leve.IssuedAt}): EXP and about {leve.GilReward:N0} gil.");
         }
 
@@ -147,9 +149,16 @@ public static class SurplusAdvisor
             var gil = (long)(price.UnitPrice * sellable * (1 - MarketTax));
             if (sellable > 0 && gil - ((long)item.SellPrice * sellable) >= minListingProfit)
             {
+                // Only the units in the bags can be listed now; the rest are listed once they're made.
+                var sellNow = Math.Min(spare, sellable);
+                var gilNow = (long)(price.UnitPrice * sellNow * (1 - MarketTax));
                 var rest = total > sellable ? $" That's about a week of sales, so vendor the other {total - sellable}." : string.Empty;
-                return new SurplusRow(item.ItemId, spare, coming, Math.Min(spare, sellable), SurplusUse.Market, gil,
-                    $"List {sellable} on the market board at about {price.UnitPrice:N0} each, for about {gil:N0} gil after tax.{rest}");
+                var advice = sellNow == sellable
+                    ? $"List {sellable} on the market board at about {price.UnitPrice:N0} each, for about {gil:N0} gil after tax.{rest}"
+                    : sellNow == 0
+                        ? $"List {sellable} on the market board once they're made, at about {price.UnitPrice:N0} each, for about {gil:N0} gil after tax.{rest}"
+                        : $"List {sellNow} on the market board now, at about {price.UnitPrice:N0} each, and the other {sellable - sellNow} once they're made. About {gilNow:N0} gil now, {gil:N0} in all, after tax.{rest}";
+                return new SurplusRow(item.ItemId, spare, coming, sellNow, SurplusUse.Market, gil, gilNow, advice);
             }
         }
 
@@ -160,7 +169,7 @@ public static class SurplusAdvisor
     {
         var total = spare + coming;
         return item.SellPrice > 0
-            ? new SurplusRow(item.ItemId, spare, coming, spare, SurplusUse.Vendor, (long)item.SellPrice * total, $"Sell to any vendor for {item.SellPrice:N0} each. Listing it isn't worth the time.")
-            : new SurplusRow(item.ItemId, spare, coming, spare, SurplusUse.Discard, 0, "Vendors won't buy it. Desynthesise or discard it.");
+            ? new SurplusRow(item.ItemId, spare, coming, spare, SurplusUse.Vendor, (long)item.SellPrice * total, (long)item.SellPrice * spare, $"Sell to any vendor for {item.SellPrice:N0} each. Listing it isn't worth the time.")
+            : new SurplusRow(item.ItemId, spare, coming, spare, SurplusUse.Discard, 0, 0, "Vendors won't buy it. Desynthesise or discard it.");
     }
 }

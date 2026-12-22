@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Game.Gui.Toast;
 using Dalamud.Interface.Windowing;
 using HandMeDowns.Data;
 
@@ -46,8 +47,15 @@ public sealed class FarmWindow : Window
             return;
         this.nextUpdate = DateTime.UtcNow.AddSeconds(1);
         var list = Checklist;
-        if (list.Update())
+        var reached = list.Update();
+        if (reached.Count > 0)
+        {
             Plugin.Config.Save();
+            var names = string.Join(", ", reached.Select(id => Data.ItemName(id)));
+            var allDone = Plugin.Config.FarmTasks.All(t => t.Done);
+            Plugin.ToastGui.ShowQuest($"Farmed: {names}{(allDone ? ". Checklist done!" : string.Empty)}", new QuestToastOptions { DisplayCheckmark = true, PlaySound = true });
+        }
+
         this.stops = FarmRoute.Build(Data, list.Remaining(), FarmRoute.BestLevel(Plugin.Fighters()));
     }
 
@@ -55,7 +63,7 @@ public sealed class FarmWindow : Window
     {
         if (!Data.IsLoaded)
         {
-            ImGui.Text("Reading game data…");
+            NextWindow.ShowLoading();
             return;
         }
 
@@ -145,6 +153,9 @@ public sealed class FarmWindow : Window
             t.Done = ticked;
             this.Changed();
         }
+
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Tick to call it done. It's ticked for you when you have enough.");
 
         ImGui.SameLine();
         MainWindow.ItemLabel(t.ItemId, wanted: t.Target);

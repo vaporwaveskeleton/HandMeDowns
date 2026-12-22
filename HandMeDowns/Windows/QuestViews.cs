@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Dalamud.Bindings.ImGui;
@@ -8,14 +9,19 @@ namespace HandMeDowns.Windows;
 public sealed partial class MainWindow
 {
     /// <summary>The to-do list: the first action in full, then what follows it.</summary>
-    internal void DrawNextSteps(int max)
+    internal void DrawNextSteps(int max, bool showMoreLine = true)
     {
         ImGui.TextColored(Yellow, "What to do next");
         if (this.nextActions.Count == 0)
         {
-            ImGui.TextWrapped(this.roadmap == null
-                ? "Working out your plan…"
-                : "Nothing is waiting. If you've just crafted or gathered, the plan refreshes in a few seconds.");
+            if (this.roadmap == null && this.roadmapError != null)
+                ImGui.TextColored(Red, $"Couldn't build the plan: {this.roadmapError}");
+            else
+                ImGui.TextWrapped(this.roadmap == null
+                    ? "Working out your plan…"
+                    : "Nothing is waiting. If you've just crafted or gathered, the plan refreshes in a few seconds.");
+            if (this.roadmap != null)
+                this.DrawDailyHints();
             return;
         }
 
@@ -49,8 +55,45 @@ public sealed partial class MainWindow
             ImGui.PopID();
         }
 
-        if (this.nextActions.Count > max)
+        if (showMoreLine && this.nextActions.Count > max)
             ImGui.TextColored(Grey, $"…and {this.nextActions.Count - max} more after that.");
+        this.DrawDailyHints();
+    }
+
+    private List<string> dailyHints = new();
+    private DateTime dailyHintsExpire = DateTime.MinValue;
+
+    /// <summary>Grey reminders below the steps: manuals, food, leve allowances and supply missions.</summary>
+    private void DrawDailyHints()
+    {
+        if (!Plugin.PlayerState.IsLoaded || !Config.DailyHints)
+            return;
+
+        // Bags, buffs and the clock change slowly, so the list is rebuilt at most every two seconds.
+        if (DateTime.UtcNow >= this.dailyHintsExpire)
+        {
+            this.dailyHintsExpire = DateTime.UtcNow.AddSeconds(2);
+            var bags = Plugin.BagSnapshot();
+            var job = Data.JobById(Plugin.Exp.CurrentJob);
+
+            // At the level cap there is no EXP left to miss.
+            var earning = job != null && Plugin.Exp.Level(job.ClassJobId) < Data.MaxLevel;
+            var state = new DailyState(
+                earning ? job!.Kind : null,
+                Plugin.LeveAllowances(),
+                Plugin.PlayerState.GrandCompany.RowId != 0,
+                Plugin.Buffs(),
+                id => bags.GetValueOrDefault(id),
+                DateTime.UtcNow);
+            this.dailyHints = Daily.Hints(state, Data.ItemName);
+        }
+
+        foreach (var hint in this.dailyHints)
+        {
+            ImGui.PushStyleColor(ImGuiCol.Text, Grey);
+            ImGui.TextWrapped(hint);
+            ImGui.PopStyleColor();
+        }
     }
 
     private void DrawStageQuests(RoadmapStage stage)
@@ -65,8 +108,11 @@ public sealed partial class MainWindow
         ImGui.PushID($"q{quest.QuestId}");
         Icon(job.IconId);
         ImGui.SameLine();
-        var ready = Plugin.Exp.Level(job.ClassJobId) >= quest.Level;
+        // The quest that unlocks a job is level 1 and open before the job has a level.
+        var ready = Math.Max(1, Plugin.Exp.Level(job.ClassJobId)) >= quest.Level;
         ImGui.TextColored(ready ? Green : Grey, $"{job.Abbreviation} {quest.Level}: {quest.Name}");
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip(ready ? "You're high enough for this one." : $"Opens at level {quest.Level}.");
         ImGui.SameLine();
         ImGui.TextColored(Grey, quest.Exp > 0 ? $"{quest.Exp:N0} EXP" : "unlocks the job");
         ImGui.Indent();
@@ -159,8 +205,11 @@ public sealed partial class MainWindow
         var label = open.Count == 0 && blocked == null ? "Class quests: all done" : $"Class quests ({ready} ready now)";
         if (!ImGui.CollapsingHeader($"{label}###classquests", ImGuiTreeNodeFlags.DefaultOpen))
             return;
-        foreach (var q in open.Take(System.Math.Max(3, ready)))
+        var shown = Math.Max(3, ready);
+        foreach (var q in open.Take(shown))
             this.DrawQuestRow(q, job);
+        if (open.Count > shown)
+            ImGui.TextColored(Grey, $"…and {open.Count - shown} more at higher levels.");
         if (blocked is { } b)
             ImGui.TextWrapped($"\"{b.Quest.Name}\" (level {b.Quest.Level}) opens after the quest \"{b.Blocker.Name}\".");
     }

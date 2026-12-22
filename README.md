@@ -39,22 +39,25 @@ Updates then appear in `/xlplugins` like any other plugin. To remove it, uninsta
 ## What's inside
 
 ### Roadmap: your whole climb, five levels at a time
-**What to do next** sits at the top: your next few actions, each with a teleport button, a map flag and a shortcut that opens the crafting or gathering log at the right item. Below it is the full stage, from class quests and gear to what to buy, gather and craft. Level up, finish a quest or fill your bags and the plan updates itself.
+**What to do next** sits at the top: your next few actions, each with a teleport button to an aetheryte you've attuned to, a map flag and a shortcut that opens the crafting or gathering log at the right item. Timed nodes say when they're up and how long is left. Below it is the full stage, from class quests and gear to what to buy, gather and craft. Level up, finish a quest or fill your bags and the plan updates itself.
 
-### Next-step window: keep it on screen while you play
-Type `/handme next` for a small window with only your next steps.
+### Your next step, always in view
+The server info bar at the top of your screen shows your next step, so you can close every window and still know what to do. Click it, or type `/handme next`, for a small window with your next steps and how far along the stage you are. Leave it open and it's there again next time you play.
+
+### Reminders for EXP you'd otherwise miss
+An unread EXP manual in your bags, no food buff, leve allowances about to go to waste, Grand Company supply missions close to their reset: a short line under your next steps tells you. Don't want them, or the info bar entry? Switch them off in Settings.
 
 ### Gathering: fewer zones, less running around
 Turns your shopping list into a route through as few zones as possible, with the best nodes for your level and spawn times for timed ones. When crafters need materials, gathering that also levels your gatherers comes first. When it doesn't help any more, cheap materials are bought instead.
 
 ### Monster farming: put your combat jobs to work
-Need Aldgoat Skins? When an ingredient drops from monsters, Hand Me Downs picks the best place to farm it: which monsters, which of your jobs to bring, how to pull them, and a backup spot in case someone got there first. Teleport and map flag included. If several things on your list drop in the same place, you make one trip. Click any ingredient shown in blue to put it on your farming checklist, a small window that stays up while you fight and ticks items off as you loot them. Not in the mood? Choose **Always buy** in Settings.
+Need Aldgoat Skins? When an ingredient drops from monsters, Hand Me Downs picks the best place to farm it: which monsters, which of your jobs to bring, how to pull them, and a backup spot in case someone got there first. Teleport and map flag included. If several things on your list drop in the same place, you make one trip. Click any ingredient shown in blue to put it on your farming checklist, a small window that stays up while you fight, ticks items off as you loot them and pops up a message when you have enough. Not in the mood? Choose **Always buy** in Settings.
 
 ### Shopping List: everything you need, nothing you don't
-Breaks every craft down to raw materials, sorted by vendor, gathering, monster drops, crystals and market board, with live inventory counts and the order to craft in.
+Breaks every craft down to raw materials, sorted by vendor, gathering, monster drops, crystals and market board, with live inventory counts and the order to craft in. One click opens any craft in your crafting log.
 
 ### Surplus: clean bags, fuller wallet
-Finds what your roadmap will never use and tells you the best way to be rid of it. You choose how much extra a market board listing has to earn to be worth your time.
+Finds what your roadmap will never use and tells you the best way to be rid of it, with what it's worth right now and what's still coming. You choose how much extra a market board listing has to earn to be worth your time.
 
 ### Unlocks: the parts nobody explains
 Grand Company missions, levequests, materia melding, collectables, the Diadem, allied society (beast tribe) quests and custom deliveries: what each is for, how to use it, and what to do right now to get it.

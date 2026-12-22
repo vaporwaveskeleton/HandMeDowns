@@ -33,7 +33,7 @@ public static class EorzeaTime
             var start = spawn.StartMinutes[0];
             var up = start <= end ? now >= start && now < end : now >= start || now < end;
             if (up)
-                return $"up now (ET {Format(start)}-{Format(end)})";
+                return $"up now (ET {Format(start)}-{Format(end)}), {Short(RealTimeUntil(end))} left";
             return $"ET {Format(start)}-{Format(end)}, opens in {Short(RealTimeUntil(start))}";
         }
 

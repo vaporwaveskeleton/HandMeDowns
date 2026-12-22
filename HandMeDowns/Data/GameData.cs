@@ -396,29 +396,39 @@ public sealed partial class GameData
             spawn));
     }
 
-    /// <summary>Nearest aetheryte in the same zone as a node, by map distance.</summary>
-    public (AetheryteInfo Aetheryte, float Distance)? NearestAetheryte(NodeLocation l)
+    /// <summary>
+    /// Nearest aetheryte in the same zone as a node, by map distance. <paramref name="usable"/> skips
+    /// aetherytes it rejects, such as ones the player hasn't attuned to.
+    /// </summary>
+    public (AetheryteInfo Aetheryte, float Distance)? NearestAetheryte(NodeLocation l, Func<uint, bool>? usable = null)
     {
         if (!this.AetherytesByTerritory.TryGetValue(l.TerritoryId, out var list) || list.Count == 0)
             return null;
-        return Nearest(list, l.MapX, l.MapY);
+        return Nearest(list, l.MapX, l.MapY, usable);
     }
 
-    /// <summary>Nearest aetheryte to a place, falling back to the one that serves its zone.</summary>
-    public AetheryteInfo? NearestAetheryte(PlaceInfo p)
+    /// <summary>
+    /// Nearest aetheryte to a place, falling back to the one that serves its zone. <paramref name="usable"/>
+    /// skips aetherytes it rejects, including that fallback.
+    /// </summary>
+    public AetheryteInfo? NearestAetheryte(PlaceInfo p, Func<uint, bool>? usable = null)
     {
-        if (this.AetherytesByTerritory.TryGetValue(p.TerritoryId, out var list) && list.Count > 0)
-            return Nearest(list, p.MapX, p.MapY).Aetheryte;
-        return this.HomeAetheryte.GetValueOrDefault(p.TerritoryId);
+        if (this.AetherytesByTerritory.TryGetValue(p.TerritoryId, out var list) && list.Count > 0
+            && Nearest(list, p.MapX, p.MapY, usable) is { } near)
+            return near.Aetheryte;
+        return this.HomeAetheryte.GetValueOrDefault(p.TerritoryId) is { } home && (usable == null || usable(home.AetheryteId))
+            ? home
+            : null;
     }
 
-    private static (AetheryteInfo Aetheryte, float Distance) Nearest(List<AetheryteInfo> list, float x, float y)
+    private static (AetheryteInfo Aetheryte, float Distance)? Nearest(List<AetheryteInfo> list, float x, float y, Func<uint, bool>? usable = null)
     {
         var best = list
+            .Where(a => usable == null || usable(a.AetheryteId))
             .Select(a => (a, d: MathF.Sqrt(((a.MapX - x) * (a.MapX - x)) + ((a.MapY - y) * (a.MapY - y)))))
             .OrderBy(x => x.d)
-            .First();
-        return (best.a, best.d);
+            .FirstOrDefault();
+        return best.a == null ? null : (best.a, best.d);
     }
 
     // Times in the sheets are written as HHMM (Eorzea time).

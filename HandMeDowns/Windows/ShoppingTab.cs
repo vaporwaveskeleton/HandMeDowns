@@ -70,6 +70,7 @@ public sealed partial class MainWindow
         }
 
         this.DrawOptions();
+        ImGui.TextColored(Grey, "Names in blue drop from monsters: click one to plan farming it.");
         var resolved = ShoppingCache.Get();
 
         this.DrawTargets();
@@ -189,7 +190,6 @@ public sealed partial class MainWindow
         }
 
         HelpMarker("Crafted ingredients already in your bags/armoury are used before planning to craft more of them.");
-        ImGui.SameLine();
         var onlyMine = Config.OnlyExpandCraftable;
         if (ImGui.Checkbox("Only ones I can craft", ref onlyMine))
         {
@@ -328,6 +328,11 @@ public sealed partial class MainWindow
 
             ImGui.TableNextColumn();
             ItemLabel(c.Recipe.ResultItemId);
+            ImGui.SameLine();
+            if (ImGui.SmallButton("Log"))
+                Plugin.OpenRecipe(c.Recipe.RecipeId);
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip("Open this recipe in the crafting log.");
             if (!c.IsTarget)
             {
                 ImGui.SameLine();
@@ -367,6 +372,8 @@ public sealed partial class MainWindow
             ImGui.TableNextColumn();
             if (ImGui.Checkbox("##tick", ref ticked))
                 SetTicked(scope, m.ItemId, ticked);
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip("Tick when you've dealt with this one.");
 
             ImGui.TableNextColumn();
             if (done)
@@ -391,6 +398,14 @@ public sealed partial class MainWindow
         ImGui.EndTable();
     }
 
+    /// <summary>The gatherer the player levels best among those who can work the item, and the node they should use.</summary>
+    private static (JobInfo? Job, NodeLocation? Location) BestGatherSpot(GatherSource g)
+    {
+        var best = LevelableJobs().Where(j => g.LocationsFor(j).Any()).OrderByDescending(j => Plugin.Exp.Level(j.ClassJobId)).FirstOrDefault();
+        var myLevel = best != null ? Plugin.Exp.Level(best.ClassJobId) : 0;
+        return (best, best != null ? g.BestLocations(best, Math.Max(myLevel, 1)).FirstOrDefault() : null);
+    }
+
     private void DrawWhere(MaterialNeed m)
     {
         var item = Data.Item(m.ItemId);
@@ -413,9 +428,9 @@ public sealed partial class MainWindow
                 if (Data.Gatherables.TryGetValue(m.ItemId, out var g) && g.Locations.Count > 0)
                 {
                     var jobs = GatherJobs(g);
-                    var best = LevelableJobs().Where(j => g.LocationsFor(j).Any()).OrderByDescending(j => Plugin.Exp.Level(j.ClassJobId)).FirstOrDefault();
+                    var (best, bestLoc) = BestGatherSpot(g);
                     var myLevel = best != null ? Plugin.Exp.Level(best.ClassJobId) : 0;
-                    var loc = (best != null ? g.BestLocations(best, Math.Max(myLevel, 1)).FirstOrDefault() : null) ?? g.Locations[0];
+                    var loc = bestLoc ?? g.Locations[0];
                     ImGui.TextColored(myLevel >= g.LevelNeeded ? Green : Red, $"{jobs} {g.LevelNeeded}");
                     if (ImGui.IsItemHovered())
                         ImGui.SetTooltip(myLevel >= g.LevelNeeded ? "You can gather this." : $"Your gatherer is level {myLevel}; this needs {g.LevelNeeded}. Buy it on the market board or level up first.");

@@ -13,6 +13,9 @@ public sealed partial class MainWindow
     private string roadmapSignature = string.Empty;
     private System.Threading.Tasks.Task<List<RoadmapStage>>? roadmapTask;
     private string roadmapTaskSignature = string.Empty;
+
+    // The character the plan was last built for.
+    private ulong roadmapCharacter;
     private string? roadmapError;
     private RoadmapStage? routeStage;
     private List<RouteStop> stageRoute = new();
@@ -33,12 +36,31 @@ public sealed partial class MainWindow
 
     internal bool RoadmapBusy => this.roadmap == null;
 
+    /// <summary>The jobs still below the first stage's target with their levels, lowest first, e.g. "CRP 12, BSM 13"; null when there is no stage.</summary>
+    internal string? StageLine
+    {
+        get
+        {
+            if (this.roadmap is not { Count: > 0 } stages)
+                return null;
+            var stage = stages[0];
+            var jobs = stage.Crafters.Select(c => c.Job)
+                .Concat(stage.Gatherers.Where(g => g.Target > g.StartLevel).Select(g => g.Job))
+                .Select(j => (j.Abbreviation, Level: Plugin.Exp.Level(j.ClassJobId)))
+                .Where(j => j.Level < stage.Target)
+                .OrderBy(j => j.Level)
+                .Select(j => j.Level > 0 ? $"{j.Abbreviation} {j.Level}" : $"{j.Abbreviation} locked")
+                .ToList();
+            return jobs.Count == 0 ? null : $"Stage to level {stage.Target}: {string.Join(", ", jobs)}";
+        }
+    }
+
     /// <summary>Kept until the next poll, so its answers are only worked out once.</summary>
     internal QuestProgress Progress => this.progress ??= new QuestProgress(Data, this.completed, this.origin);
 
     /// <summary>
     /// Keeps the plan in step with the game: rebuilds when options, levels, quests, EXP or inventory
-    /// change, but not in the middle of a craft or a gathering node. Call every frame a window needs it.
+    /// change, but not in the middle of a craft, a gathering node or a fight. Call every frame a window needs it.
     /// </summary>
     internal void UpdateRoadmap()
     {
@@ -68,7 +90,9 @@ public sealed partial class MainWindow
 
         var signature = this.RoadmapSignature();
         var optionsChanged = signature != this.roadmapSignature && signature != this.roadmapTaskSignature;
-        var busy = Plugin.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.Crafting] || Plugin.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.Gathering];
+        var busy = Plugin.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.Crafting]
+            || Plugin.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.Gathering]
+            || Plugin.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.InCombat];
         var stateChanged = this.stateHash != this.builtStateHash && !busy && now - this.lastBuild > TimeSpan.FromSeconds(5);
         if (optionsChanged || stateChanged || (this.roadmap == null && this.roadmapError == null))
             this.BuildRoadmap();
@@ -85,7 +109,7 @@ public sealed partial class MainWindow
     {
         // Rebuild when options or any selected job's level change.
         var levels = string.Join(",", Config.RoadmapJobs.OrderBy(j => j).Select(j => $"{j}:{Plugin.Exp.Level(j)}"));
-        return $"{Config.RoadmapGoal}|{Config.RoadmapBracket}|{Config.RoadmapGatherVendorItems}|{Config.RoadmapGear}|{Config.ItemsPerGather}|{Config.DefaultCraftsPerLevel}|{Config.DefaultGathersPerLevel}|{Config.AllowCraftedIngredientsInPlan}|{Config.Farming}|{FarmRoute.BestLevel(Plugin.Fighters())}|{levels}";
+        return $"{Plugin.PlayerState.ContentId}|{Config.RoadmapGoal}|{Config.RoadmapBracket}|{Config.RoadmapGatherVendorItems}|{Config.RoadmapGear}|{Config.ItemsPerGather}|{Config.DefaultCraftsPerLevel}|{Config.DefaultGathersPerLevel}|{Config.AllowCraftedIngredientsInPlan}|{Config.Farming}|{FarmRoute.BestLevel(Plugin.Fighters())}|{levels}";
     }
 
     /// <summary>
@@ -116,6 +140,7 @@ public sealed partial class MainWindow
         };
         var planner = this.Planner;
         this.roadmapTaskSignature = this.RoadmapSignature();
+        this.roadmapCharacter = Plugin.PlayerState.ContentId;
         this.builtStateHash = this.stateHash;
         this.lastBuild = DateTime.UtcNow;
         this.roadmapError = null;
@@ -145,9 +170,13 @@ public sealed partial class MainWindow
 
         // Only the current stage's ticks are kept, so a later pass over the same level starts unticked.
         var first = this.roadmap.FirstOrDefault();
-        var prefix = first != null ? $"t{first.Target}:" : null;
-        var stale = Config.RoadmapDone.Where(k => prefix == null || !k.StartsWith(prefix, StringComparison.Ordinal)).ToList();
-        if (stale.Count > 0 && Plugin.PlayerState.IsLoaded)
+        // Other characters' ticks are left alone; keys from before ticks were kept per character start with "t".
+        var prefix = first != null ? $"{TickScope(first)}:" : null;
+        var mine = $"c{Plugin.PlayerState.ContentId}:";
+        var stale = Config.RoadmapDone
+            .Where(k => k.StartsWith('t') || (k.StartsWith(mine, StringComparison.Ordinal) && (prefix == null || !k.StartsWith(prefix, StringComparison.Ordinal))))
+            .ToList();
+        if (stale.Count > 0 && Plugin.PlayerState.IsLoaded && this.roadmapCharacter == Plugin.PlayerState.ContentId)
         {
             Config.RoadmapDone.ExceptWith(stale);
             Config.Save();
@@ -161,6 +190,7 @@ public sealed partial class MainWindow
     private void DrawRoadmap()
     {
         ImGui.TextWrapped("Level all your crafters and gatherers together, lowest first. Each stage ends on a class quest level and brings every job below it up to that level: buy, gather, craft, then hand in the quests. Materials you gather and intermediates you craft are used by the other jobs, so little goes to waste.");
+        ImGui.TextColored(Grey, "Names in blue drop from monsters: click one to plan farming it.");
         ImGui.Spacing();
 
         this.DrawRoadmapOptions();
@@ -284,12 +314,20 @@ public sealed partial class MainWindow
             Icon(job.IconId);
             ImGui.SameLine();
             ImGui.Text($"{job.Abbreviation} {lv}");
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip(job.Name);
             ImGui.TableNextColumn();
             var overall = Config.RoadmapGoal > 1 ? Math.Clamp((lv - 1 + (exp / (float)need)) / (Config.RoadmapGoal - 1), 0, 1) : 1;
-            ImGui.ProgressBar(overall, new Vector2(-1, ImGui.GetTextLineHeight()), $"{lv} / {Config.RoadmapGoal}");
+            ImGui.ProgressBar(overall, new Vector2(-1, ImGui.GetTextLineHeight()), lv == 0 ? "not unlocked" : $"{lv} / {Config.RoadmapGoal}");
             ImGui.TableNextColumn();
             if (lv >= Config.RoadmapGoal)
                 ImGui.TextColored(Green, "done");
+            else if (lv == 0)
+            {
+                ImGui.TextColored(Grey, "unlock it first");
+                if (ImGui.IsItemHovered())
+                    ImGui.SetTooltip("The next-step list shows the guild quest that unlocks it.");
+            }
             else if (current.Waiting.Contains(job))
                 ImGui.TextColored(Grey, $"waiting for others at {lv}");
             else
@@ -299,9 +337,12 @@ public sealed partial class MainWindow
         ImGui.EndTable();
     }
 
+    /// <summary>Where a stage's ticks are kept: per character, so an alt at the same stage starts with its own.</summary>
+    private static string TickScope(RoadmapStage stage) => $"c{Plugin.PlayerState.ContentId}:t{stage.Target}";
+
     private bool StepCheck(RoadmapStage stage, string step, string label)
     {
-        var key = $"t{stage.Target}:{step}";
+        var key = $"{TickScope(stage)}:{step}";
         var done = Config.RoadmapDone.Contains(key);
         if (ImGui.Checkbox($"##{key}", ref done))
         {
@@ -311,6 +352,9 @@ public sealed partial class MainWindow
                 Config.RoadmapDone.Remove(key);
             Config.Save();
         }
+
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Tick when you've done this step. It folds away, and the ticks reset with the next stage.");
 
         ImGui.SameLine();
         return ImGui.CollapsingHeader($"{label}###{key}", done ? ImGuiTreeNodeFlags.None : ImGuiTreeNodeFlags.DefaultOpen);
@@ -354,7 +398,7 @@ public sealed partial class MainWindow
             if (buy.Count == 0)
                 ImGui.TextColored(Grey, "Nothing to buy.");
             else
-                this.DrawMaterialTable(MaterialSource.Vendor, buy, $"t{stage.Target}");
+                this.DrawMaterialTable(MaterialSource.Vendor, buy, TickScope(stage));
         }
 
         // Step 2 - gather
@@ -376,7 +420,7 @@ public sealed partial class MainWindow
                         g.Materials.Select(m => new RouteRequest(m, g.Job, System.Math.Max(g.Target, g.StartLevel)))));
                 }
 
-                DrawRoute($"stage{stage.Index}", this.stageRoute, $"t{stage.Target}");
+                DrawRoute($"stage{stage.Index}", this.stageRoute, TickScope(stage));
                 foreach (var g in stage.Gatherers)
                 {
                     if (g.Job.Kind == JobKind.Fisher)
@@ -394,7 +438,7 @@ public sealed partial class MainWindow
             if (crystals.Count > 0)
             {
                 ImGui.TextColored(Grey, "Shards and crystals (also on the route above; buy them if you'd rather not gather):");
-                this.DrawMaterialTable(MaterialSource.Crystal, crystals, $"t{stage.Target}");
+                this.DrawMaterialTable(MaterialSource.Crystal, crystals, TickScope(stage));
             }
         }
 
@@ -533,6 +577,11 @@ public sealed partial class MainWindow
                 ImGui.SetTooltip($"Craft once {job?.Abbreviation} reaches {c.Recipe.Level} (part of this stage).");
             ImGui.TableNextColumn();
             ItemLabel(c.Recipe.ResultItemId);
+            ImGui.SameLine();
+            if (ImGui.SmallButton("Log"))
+                Plugin.OpenRecipe(c.Recipe.RecipeId);
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip("Open this recipe in the crafting log.");
             ImGui.TableNextColumn();
             ImGui.Text(c.ForOthers.ToString());
             ImGui.TableNextColumn();
@@ -570,6 +619,11 @@ public sealed partial class MainWindow
 
                 ImGui.PushID(s.Level);
                 ItemLabel(s.Recipe.ResultItemId);
+                ImGui.SameLine();
+                if (ImGui.SmallButton("Log"))
+                    Plugin.OpenRecipe(s.Recipe.RecipeId);
+                if (ImGui.IsItemHovered())
+                    ImGui.SetTooltip("Open this recipe in the crafting log.");
                 ImGui.PopID();
                 ImGui.TableNextColumn();
                 var star = s.QuantityIsLearned ? string.Empty : "*";

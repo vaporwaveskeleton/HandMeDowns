@@ -83,6 +83,8 @@ public sealed partial class MainWindow
                     ImGui.Text(need.Remaining.ToString());
                     ImGui.TableNextColumn();
                     ImGui.TextColored(level >= src.LevelNeeded ? Green : Red, src.LevelNeeded.ToString());
+                    if (ImGui.IsItemHovered())
+                        ImGui.SetTooltip(Plugin.Exp.Level(job.ClassJobId) == 0 ? $"Unlock {job.Name} first." : level >= src.LevelNeeded ? "You can gather this." : $"Needs level {src.LevelNeeded}.");
                     ImGui.TableNextColumn();
                     this.DrawLocations(src, level, 3);
                     ImGui.PopID();
@@ -174,7 +176,7 @@ public sealed partial class MainWindow
             if (ImGui.SmallButton($"{l.PlaceName} ({l.MapX:0.0}, {l.MapY:0.0}){(l.Timed ? " timed" : string.Empty)}"))
                 OpenMap(l);
             if (ImGui.IsItemHovered())
-                ImGui.SetTooltip($"Node level {l.NodeLevel}{(l.Timed ? " - only up at certain Eorzean times" : string.Empty)}. Click to flag it on your map.");
+                ImGui.SetTooltip($"Node level {l.NodeLevel}{(l.Timed ? " - only up at certain Eorzean times" : string.Empty)}. Click to flag it on your map.{(l.Timed ? "\n" + (l.Spawn != null ? EorzeaTime.Describe(l.Spawn) : "timed node") : string.Empty)}");
             ImGui.PopID();
         }
     }
