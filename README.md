@@ -4,37 +4,25 @@
 
 **Eleven jobs. One plan. Always know your next step.**
 
-Leveling every crafter and gatherer in FFXIV usually means a dozen browser tabs, a spreadsheet and a retainer full of things you didn't need. Hand Me Downs puts the whole climb in one window. It finds your lowest jobs, builds a plan that brings them all up together, and tells you what to do next, where to go and how to get there.
+You know how leveling crafters goes. A dozen browser tabs. A spreadsheet you stopped trusting at level 30. A retainer stuffed with things you were sure you'd need. And then you log in, look at eleven jobs, and go and do something else.
 
-Open it, press teleport, get to work.
+Hand Me Downs gives you one answer instead: **do this next, right here.** It looks at your levels, your bags and your quests, plans the whole climb so your crafters and gatherers level each other, and puts the next step on your screen with a teleport button beside it.
 
-## Install
-
-Hand Me Downs isn't in the official Dalamud plugin list. Install it from this repository instead:
-
-1. Start the game with [XIVLauncher](https://goatcorp.github.io/) and Dalamud enabled.
-2. Type `/xlsettings` in chat and open the **Experimental** tab.
-3. Under **Custom Plugin Repositories**, paste this address into the empty box:
-
-   ```
-   https://raw.githubusercontent.com/vaporwaveskeleton/HandMeDowns/main/repo.json
-   ```
-
-4. Press **+**, make sure the row is ticked, then press the **save** button.
-5. Type `/xlplugins`, search for **Hand Me Downs** and press **Install**.
-6. Type `/handme` to open it.
-
-Updates then appear in `/xlplugins` like any other plugin. To remove it, uninstall it there and delete the address from the same settings page.
-
-> Square Enix's terms of service don't allow third-party tools of any kind, so using Dalamud or any plugin is at your own risk.
+Log in. Check your next step. Press teleport. Get to work.
 
 ## Why you'll want it
 
-- **Your jobs carry each other.** Your miner digs the ore, your blacksmith turns it into ingots, your carpenter uses them, and every step is EXP for somebody.
+- **You never wonder what to do.** Your next step sits in the server info bar at the top of your screen, even with every window closed. Finish it and the next one is already there.
+- **Your jobs carry each other.** Your miner digs the ore, your blacksmith turns it into ingots, your carpenter uses them, and every step is EXP for somebody. That's the hand-me-down.
 - **Class quests do the heavy lifting.** Up to level 45 there's one every five levels, each worth about a full level. The hand-ins are on your lists before you need them, so you arrive ready.
+- **You stop leaving EXP on the table.** Forgotten manual in your bags? No food? Leves about to cap? Supply missions about to reset? You get a nudge while it still matters.
 - **You wear what you make.** Gear upgrades your crafters can make are built into the plan, and crafting them counts toward your levels.
 - **Your leftovers become gil.** Hand it in, list it or sell it to a vendor: you get a straight answer for each spare item, and only get sent to the market board when it's worth the trip.
 - **No experience needed.** Never touched a levequest, a collectable or an allied society? It explains what each one is for and points you to the exact quest that moves you toward it.
+
+Starting from zero, or stuck with a level 90 weaver and ten jobs in their teens? Either way, the plan starts from where you are.
+
+**[Install it in six short steps](#install)**, type `/handme`, and go and make something.
 
 ## What's inside
 
@@ -70,6 +58,26 @@ Focus on one job over any range of levels. Swap any recipe, change any quantity,
 
 ### Estimates that learn from you
 Hand Me Downs watches the EXP you earn while crafting and gathering, so its estimates turn into counts based on your own play, like "≈ 7 crafts". Estimates marked `*` are still using the defaults.
+
+## Install
+
+Hand Me Downs isn't in the official Dalamud plugin list. Install it from this repository instead:
+
+1. Start the game with [XIVLauncher](https://goatcorp.github.io/) and Dalamud enabled.
+2. Type `/xlsettings` in chat and open the **Experimental** tab.
+3. Under **Custom Plugin Repositories**, paste this address into the empty box:
+
+   ```
+   https://raw.githubusercontent.com/vaporwaveskeleton/HandMeDowns/main/repo.json
+   ```
+
+4. Press **+**, make sure the row is ticked, then press the **save** button.
+5. Type `/xlplugins`, search for **Hand Me Downs** and press **Install**.
+6. Type `/handme` to open it.
+
+Updates then appear in `/xlplugins` like any other plugin. To remove it, uninstall it there and delete the address from the same settings page.
+
+> Square Enix's terms of service don't allow third-party tools of any kind, so using Dalamud or any plugin is at your own risk.
 
 ## Commands
 - `/handme` (or `/hmd`) toggles the window
