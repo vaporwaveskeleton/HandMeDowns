@@ -163,6 +163,7 @@ public sealed partial class MainWindow
             if (step.Recipe != null)
             {
                 ImGui.TextWrapped(string.Join(", ", step.Recipe.Ingredients.Select(i => $"{i.Amount}x {Data.ItemName(i.ItemId)}")));
+                DrawFarmable("ingredients", step.Recipe.Ingredients.Select(i => (i.ItemId, i.Amount * Math.Max(1, step.Quantity))));
                 ImGui.TextColored(Grey, step.Why);
             }
 

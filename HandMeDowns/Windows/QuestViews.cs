@@ -33,6 +33,7 @@ public sealed partial class MainWindow
             ImGui.TextColored(n == 1 ? Green : Grey, $"{n}. {a.Title}");
             ImGui.Indent();
             ImGui.TextWrapped(a.Detail);
+            DrawFarmable("items", a.Items);
             if (a.Place != null)
                 TravelButtons(a.Place);
             if (a.RecipeId != 0 && ImGui.SmallButton("Open in crafting log"))

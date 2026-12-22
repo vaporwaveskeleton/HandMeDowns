@@ -48,7 +48,7 @@ Type `/handme next` for a small window with only your next steps.
 Turns your shopping list into a route through as few zones as possible, with the best nodes for your level and spawn times for timed ones. When crafters need materials, gathering that also levels your gatherers comes first. When it doesn't help any more, cheap materials are bought instead.
 
 ### Monster farming: put your combat jobs to work
-Need Aldgoat Skins? When an ingredient drops from monsters, Hand Me Downs picks the best place to farm it: which monsters, which of your jobs to bring, how to pull them, and a backup spot in case someone got there first. Teleport and map flag included. If several things on your list drop in the same place, you make one trip. Not in the mood? Choose **Always buy** in Settings.
+Need Aldgoat Skins? When an ingredient drops from monsters, Hand Me Downs picks the best place to farm it: which monsters, which of your jobs to bring, how to pull them, and a backup spot in case someone got there first. Teleport and map flag included. If several things on your list drop in the same place, you make one trip. Click any ingredient shown in blue to put it on your farming checklist, a small window that stays up while you fight and ticks items off as you loot them. Not in the mood? Choose **Always buy** in Settings.
 
 ### Shopping List: everything you need, nothing you don't
 Breaks every craft down to raw materials, sorted by vendor, gathering, monster drops, crystals and market board, with live inventory counts and the order to craft in.
@@ -72,6 +72,7 @@ Hand Me Downs watches the EXP you earn while crafting and gathering, so its esti
 - `/handme` (or `/hmd`) toggles the window
 - `/handme roadmap`, `/handme plan`, `/handme list`, `/handme gather`, `/handme guide`, `/handme surplus`, `/handme unlocks`, `/handme settings` open a tab
 - `/handme next` toggles the small next-step window
+- `/handme farm` toggles the farming checklist
 
 Right-click any item name to copy it for a market board search, open it on Universalis or Garland Tools, add it to the list, or flag a gathering spot.
 

@@ -70,6 +70,9 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>When to farm monster drops on a combat job instead of buying them.</summary>
     public FarmMode Farming { get; set; } = FarmMode.WhenNotSold;
 
+    /// <summary>The farming checklist.</summary>
+    public List<FarmTask> FarmTasks { get; set; } = new();
+
     // ---- Planner ----
     /// <summary>Used when no EXP has been observed yet for a job.</summary>
     public int DefaultCraftsPerLevel { get; set; } = 6;
