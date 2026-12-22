@@ -41,6 +41,9 @@ public sealed class Plugin : IDalamudPlugin
 
     internal static MarketPrices Market { get; private set; } = null!;
 
+    /// <summary>The farming checklist window.</summary>
+    internal static FarmWindow Farming { get; private set; } = null!;
+
     private readonly WindowSystem windows = new("HandMeDowns");
     private readonly MainWindow mainWindow;
     private readonly NextWindow nextWindow;
@@ -60,10 +63,12 @@ public sealed class Plugin : IDalamudPlugin
         this.nextWindow = new NextWindow(this.mainWindow);
         this.windows.AddWindow(this.mainWindow);
         this.windows.AddWindow(this.nextWindow);
+        Farming = new FarmWindow();
+        this.windows.AddWindow(Farming);
 
         CommandManager.AddHandler(Command, new CommandInfo(this.OnCommand)
         {
-            HelpMessage = "Open Hand Me Downs. '/handme list' = shopping list, '/handme plan' = planner, '/handme gather' = gathering, '/handme guide' = guide, '/handme roadmap' = level everything together, '/handme next' = small window with the next step, '/handme unlocks' = what to unlock, '/handme surplus' = what to sell.",
+            HelpMessage = "Open Hand Me Downs. '/handme list' = shopping list, '/handme plan' = planner, '/handme gather' = gathering, '/handme guide' = guide, '/handme roadmap' = level everything together, '/handme next' = small window with the next step, '/handme farm' = farming checklist, '/handme unlocks' = what to unlock, '/handme surplus' = what to sell.",
         });
         CommandManager.AddHandler(ShortCommand, new CommandInfo(this.OnCommand) { HelpMessage = "Alias of /handme.", ShowInHelp = false });
 
@@ -214,6 +219,12 @@ public sealed class Plugin : IDalamudPlugin
         if (args.Trim().Equals("next", StringComparison.OrdinalIgnoreCase))
         {
             this.nextWindow.Toggle();
+            return;
+        }
+
+        if (args.Trim().Equals("farm", StringComparison.OrdinalIgnoreCase))
+        {
+            Farming.Toggle();
             return;
         }
 

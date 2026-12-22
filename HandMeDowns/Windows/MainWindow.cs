@@ -27,6 +27,7 @@ public sealed partial class MainWindow : Window, IDisposable
 {
     internal static readonly Vector4 Green = new(0.45f, 0.85f, 0.45f, 1f);
     internal static readonly Vector4 Yellow = new(0.95f, 0.8f, 0.3f, 1f);
+    internal static readonly Vector4 Blue = new(0.5f, 0.75f, 1f, 1f);
     internal static readonly Vector4 Red = new(0.95f, 0.45f, 0.4f, 1f);
     internal static readonly Vector4 Grey = new(0.6f, 0.6f, 0.6f, 1f);
 
@@ -127,17 +128,34 @@ public sealed partial class MainWindow : Window, IDisposable
         ImGui.Image(wrap.Handle, vec);
     }
 
-    internal static void ItemLabel(uint itemId, bool hq = false)
+    /// <param name="wanted">How many the player needs to hold, offered as the amount to farm.</param>
+    internal static void ItemLabel(uint itemId, bool hq = false, int wanted = 0)
     {
+        var farmable = Data.FarmSpots.ContainsKey(itemId);
         var item = Data.Item(itemId);
         Icon(item?.IconId ?? 0);
         ImGui.SameLine();
         ImGui.AlignTextToFramePadding();
-        ImGui.Text(item?.Name ?? $"Item #{itemId}");
+        if (farmable)
+            ImGui.TextColored(Blue, item?.Name ?? $"Item #{itemId}");
+        else
+            ImGui.Text(item?.Name ?? $"Item #{itemId}");
         if (ImGui.IsItemHovered())
+        {
             ItemTooltip(itemId);
+            if (farmable)
+                ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+        }
+
+        if (farmable && ImGui.IsItemClicked(ImGuiMouseButton.Left))
+        {
+            farmAmount = SuggestedFarmTarget(itemId, wanted);
+            ImGui.OpenPopup($"##farmask{itemId}");
+        }
+
         if (ImGui.IsItemClicked(ImGuiMouseButton.Right))
             ImGui.OpenPopup($"##itemctx{itemId}");
+        FarmPrompt(itemId);
         ItemContextMenu(itemId);
     }
 
@@ -160,6 +178,9 @@ public sealed partial class MainWindow : Window, IDisposable
             foreach (var r in recipes.Take(3))
                 ImGui.Text($"Crafted by {Data.JobByCraftType(r.CraftType)?.Abbreviation} lv {r.Level}");
         }
+
+        if (Data.FarmSpots.TryGetValue(itemId, out var spots))
+            ImGui.TextColored(Green, $"Dropped by monsters (level {spots.Min(s => s.MinLevel)}+): click to farm it");
 
         ImGui.TextColored(Grey, $"In inventory: {Plugin.InventoryCount(itemId)}   (right-click for options)");
         ImGui.EndTooltip();

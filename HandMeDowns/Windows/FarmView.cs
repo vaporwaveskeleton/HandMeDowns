@@ -38,11 +38,77 @@ public sealed partial class MainWindow
 
             ImGui.TextColored(Yellow, $"{Data.MonsterNames(stop.Spot)} (level {stop.Spot.LevelText}), {stop.Spot.Place.Zone}");
             ImGui.Indent();
-            ImGui.TextWrapped(string.Join(", ", stop.Items.Select(x => $"{x.Amount} {Data.ItemName(x.ItemId)}")));
+            foreach (var (itemId, amount) in stop.Items)
+            {
+                ItemLabel(itemId, wanted: Plugin.InventoryCount(itemId) + amount);
+                ImGui.SameLine();
+                ImGui.TextColored(Grey, $"x{amount}");
+            }
+
             ImGui.TextWrapped(FarmRoute.Strategy(Data, stop, job));
             TravelButtons(stop.Spot.Place);
             ImGui.Unindent();
             ImGui.PopID();
+        }
+
+        ImGui.PopID();
+    }
+
+    // Amount typed in the open "farm this" prompt; only one can be open at a time.
+    private static int farmAmount;
+
+    /// <summary>The stage being worked on, for how many of an item the plan needs.</summary>
+    private static RoadmapStage? currentStage;
+
+    private static int SuggestedFarmTarget(uint itemId, int wanted)
+    {
+        if (currentStage != null && currentStage.Resolved.Materials.TryGetValue(itemId, out var planned))
+            wanted = Math.Max(wanted, planned.Needed);
+        if (ShoppingCache.Get().Materials.TryGetValue(itemId, out var listed))
+            wanted = Math.Max(wanted, listed.Needed);
+        var have = Plugin.InventoryCount(itemId);
+        return wanted > have ? wanted : have + 10;
+    }
+
+    /// <summary>Opened by clicking a farmable item: where it drops, and a button to put it on the checklist.</summary>
+    private static void FarmPrompt(uint itemId)
+    {
+        if (!ImGui.BeginPopup($"##farmask{itemId}"))
+            return;
+        var fighters = Plugin.Fighters();
+        var spot = FarmRoute.Best(Data, itemId, FarmRoute.BestLevel(fighters));
+        var shown = spot ?? Data.FarmSpots[itemId].OrderBy(s => s.MaxLevel).First();
+        ImGui.TextColored(Yellow, $"Farm {Data.ItemName(itemId)}?");
+        ImGui.Text($"{Data.MonsterNames(shown)} (level {shown.LevelText}), {shown.Place.Zone} ({shown.Place.MapX:0.0}, {shown.Place.MapY:0.0})");
+        if (spot == null)
+            ImGui.TextColored(Red, $"You need a combat job at level {shown.MaxLevel} or higher.");
+        else if (FarmRoute.PickJob(fighters, spot) is { } job)
+            ImGui.TextColored(Grey, $"Best on {job.Info.Name} (level {job.Level})");
+
+        ImGui.SetNextItemWidth(Scaled(110));
+        ImGui.InputInt($"in my bags (now {Plugin.InventoryCount(itemId)})##farmamount", ref farmAmount);
+        farmAmount = Math.Clamp(farmAmount, 1, 9999);
+        if (ImGui.Button(Plugin.Config.FarmTasks.Any(t => t.ItemId == itemId) ? "Update the checklist" : "Farm this"))
+        {
+            Plugin.Farming.Add(new[] { (itemId, farmAmount) });
+            ImGui.CloseCurrentPopup();
+        }
+
+        ImGui.SameLine();
+        if (ImGui.Button("Cancel"))
+            ImGui.CloseCurrentPopup();
+        ImGui.EndPopup();
+    }
+
+    /// <summary>Clickable labels for the farmable items among some others, for places that list items as text.</summary>
+    private static void DrawFarmable(string id, IEnumerable<(uint ItemId, int Amount)> items)
+    {
+        ImGui.PushID(id);
+        foreach (var (itemId, amount) in items.Where(i => Data.FarmSpots.ContainsKey(i.ItemId)))
+        {
+            ItemLabel(itemId, wanted: Plugin.InventoryCount(itemId) + amount);
+            ImGui.SameLine();
+            ImGui.TextColored(Grey, $"x{amount} can be farmed");
         }
 
         ImGui.PopID();

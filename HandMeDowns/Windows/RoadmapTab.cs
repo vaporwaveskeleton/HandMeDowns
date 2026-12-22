@@ -135,6 +135,7 @@ public sealed partial class MainWindow
         }
 
         this.roadmap = task.Result;
+        currentStage = this.roadmap.FirstOrDefault();
         this.roadmapSignature = this.roadmapTaskSignature;
         this.RefreshNextActions();
     }
@@ -382,7 +383,12 @@ public sealed partial class MainWindow
         // Monster drops, on a combat job
         var farm = stage.ToFarm.Where(m => m.Remaining > 0).ToList();
         if (farm.Count > 0 && this.StepCheck(stage, "farm", $"Farm monsters ({farm.Count} items, on a combat job)"))
+        {
+            if (ImGui.Button("Open these as a checklist"))
+                Plugin.Farming.Add(farm.Select(m => (m.ItemId, m.Needed)));
+            HelpMarker("Opens a small window you can keep on screen while you fight. Items are ticked off as you loot them.");
             DrawFarmStops($"stage{stage.Index}", farm);
+        }
 
         // Step 3 - intermediates
         var inter = stage.Resolved.Crafts.Where(c => !c.IsTarget).ToList();

@@ -21,6 +21,9 @@ public sealed record NextAction(StepKind Kind, string Title, string Detail)
     public PlaceInfo? Place { get; init; }
     public JobInfo? Job { get; init; }
 
+    /// <summary>Items to buy or farm, with how many are still missing.</summary>
+    public IReadOnlyList<(uint ItemId, int Amount)> Items { get; init; } = Array.Empty<(uint, int)>();
+
     /// <summary>Opens the crafting log here.</summary>
     public uint RecipeId { get; init; }
 
@@ -132,11 +135,11 @@ public sealed class NextSteps
         var (stops, unplaced) = VendorRoute.Build(this.data, vendor);
         foreach (var s in stops)
         {
-            yield return new NextAction(StepKind.Buy, $"Buy from {s.Vendor.Name} in {s.Vendor.Place.Zone}", this.Listing(s.Items)) { Place = s.Vendor.Place };
+            yield return new NextAction(StepKind.Buy, $"Buy from {s.Vendor.Name} in {s.Vendor.Place.Zone}", this.Listing(s.Items)) { Place = s.Vendor.Place, Items = s.Items };
         }
 
         if (unplaced.Count > 0)
-            yield return new NextAction(StepKind.Buy, "Buy from a city vendor", $"{this.Listing(unplaced)}. Try the material suppliers and tool or armour merchants in the main cities.");
+            yield return new NextAction(StepKind.Buy, "Buy from a city vendor", $"{this.Listing(unplaced)}. Try the material suppliers and tool or armour merchants in the main cities.") { Items = unplaced };
 
         var market = this.stage.Resolved.Materials.Values
             .Where(m => m.Source is MaterialSource.Market)
@@ -144,7 +147,7 @@ public sealed class NextSteps
             .Where(m => m.Amount > 0)
             .ToList();
         if (market.Count > 0)
-            yield return new NextAction(StepKind.Market, "Buy on the market board", $"{this.Listing(market)}. These aren't sold by an open vendor, and you can't gather or farm them yet.");
+            yield return new NextAction(StepKind.Market, "Buy on the market board", $"{this.Listing(market)}. These aren't sold by an open vendor, and you can't gather or farm them yet.") { Items = market };
     }
 
     private IEnumerable<NextAction> Gathering()
@@ -197,7 +200,7 @@ public sealed class NextSteps
         {
             var job = FarmRoute.PickJob(this.fighters, stop.Spot);
             var title = $"Farm {this.data.MonsterNames(stop.Spot)} in {stop.Spot.Place.Zone}{(job != null ? $" as {job.Info.Name}" : string.Empty)}";
-            yield return new NextAction(StepKind.Farm, title, $"{this.Listing(stop.Items)}. {FarmRoute.Strategy(this.data, stop, job)}") { Place = stop.Spot.Place, Job = job?.Info };
+            yield return new NextAction(StepKind.Farm, title, $"{this.Listing(stop.Items)}. {FarmRoute.Strategy(this.data, stop, job)}") { Place = stop.Spot.Place, Job = job?.Info, Items = stop.Items };
         }
     }
 

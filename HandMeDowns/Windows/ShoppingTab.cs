@@ -97,7 +97,12 @@ public sealed partial class MainWindow
             }
 
             if (source == MaterialSource.Farm)
-                DrawFarmStops("list", mats.Where(m => m.Remaining > 0 && !Config.CheckedOff.Contains(m.ItemId)));
+            {
+                var farm = mats.Where(m => m.Remaining > 0 && !Config.CheckedOff.Contains(m.ItemId)).ToList();
+                if (farm.Count > 0 && ImGui.Button("Open these as a checklist"))
+                    Plugin.Farming.Add(farm.Select(m => (m.ItemId, m.Needed)));
+                DrawFarmStops("list", farm);
+            }
 
             this.DrawMaterialTable(source, mats);
         }
@@ -363,7 +368,7 @@ public sealed partial class MainWindow
             ImGui.TableNextColumn();
             if (done)
                 ImGui.PushStyleVar(ImGuiStyleVar.Alpha, 0.5f);
-            ItemLabel(m.ItemId);
+            ItemLabel(m.ItemId, wanted: m.Needed);
             if (done)
                 ImGui.PopStyleVar();
 
