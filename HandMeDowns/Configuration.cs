@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Dalamud.Configuration;
+using HandMeDowns.Data;
 
 namespace HandMeDowns;
 
@@ -65,6 +66,9 @@ public sealed class Configuration : IPluginConfiguration
     public bool PreferVendor { get; set; } = true;
 
     public bool HideCompleted { get; set; }
+
+    /// <summary>When to farm monster drops on a combat job instead of buying them.</summary>
+    public FarmMode Farming { get; set; } = FarmMode.WhenNotSold;
 
     // ---- Planner ----
     /// <summary>Used when no EXP has been observed yet for a job.</summary>

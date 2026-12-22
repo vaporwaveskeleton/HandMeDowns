@@ -36,6 +36,17 @@ public sealed partial class MainWindow
 
         HelpMarker("Off: the planner strongly prefers recipes made only from vendor and gathered materials. On: recipes using ingots, lumber etc. are fine, since you'll craft those for EXP too.");
 
+        var farming = (int)Config.Farming;
+        ImGui.SetNextItemWidth(Scaled(260));
+        if (ImGui.Combo("Monster drops", ref farming, FarmModeLabels, FarmModeLabels.Length))
+        {
+            Config.Farming = (FarmMode)farming;
+            Config.Save();
+            ShoppingCache.Invalidate();
+        }
+
+        HelpMarker("Whether to farm ingredients that monsters drop on one of your combat jobs. Buying from a vendor is nearly always quicker, so by default only drops that no vendor sells are farmed.");
+
         var profit = Config.MinListingProfit;
         ImGui.SetNextItemWidth(Scaled(120));
         if (ImGui.InputInt("Least extra gil worth a market listing", ref profit))

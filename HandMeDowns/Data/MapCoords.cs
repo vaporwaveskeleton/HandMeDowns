@@ -29,6 +29,18 @@ public static class MapCoords
         return (((px - 1024f) / scale) - map.OffsetX, ((py - 1024f) / scale) - map.OffsetY);
     }
 
+    /// <summary>Converts coordinates shown on the in-game map to world X/Z.</summary>
+    public static (float X, float Z) MapToWorld(float mapX, float mapY, Map map)
+    {
+        var scale = map.SizeFactor / 100f;
+        if (scale <= 0)
+            return (0, 0);
+        return (Unconvert(mapX, map.OffsetX, scale), Unconvert(mapY, map.OffsetY, scale));
+    }
+
+    private static float Unconvert(float value, short offset, float scale) =>
+        ((((value - 1f) * scale / 41f * 2048f) - 1024f) / scale) - offset;
+
     private static float Convert(float value, short offset, float scale)
     {
         if (scale <= 0)
