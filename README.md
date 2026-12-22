@@ -1,3 +1,5 @@
+<img src="images/icon.png" width="128" alt="Hand Me Downs icon">
+
 # Hand Me Downs
 
 *Level every crafter and gatherer together: what to do next, and where.*
