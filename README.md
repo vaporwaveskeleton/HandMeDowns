@@ -1,10 +1,12 @@
-<img src="images/icon.png" width="128" alt="Hand Me Downs icon">
+<img src="images/icon.png" width="160" alt="Hand Me Downs icon: a leaf being mended with a needle and golden thread">
 
 # Hand Me Downs
 
-*Level every crafter and gatherer together: what to do next, and where.*
+**Eleven jobs. One plan. Always know your next step.**
 
-A Dalamud plugin that helps you level **Disciples of the Hand (crafters)** and **Disciples of the Land (gatherers)** in FFXIV.
+Leveling every crafter and gatherer in FFXIV usually means a dozen browser tabs, a spreadsheet and a retainer full of things you didn't need. Hand Me Downs puts the whole climb in one window. It finds your lowest jobs, builds a plan that brings them all up together, and tells you what to do next, where to go and how to get there.
+
+Open it, press teleport, get to work.
 
 ## Install
 
@@ -24,68 +26,56 @@ Hand Me Downs isn't in the official Dalamud plugin list. Install it from this re
 
 Updates then appear in `/xlplugins` like any other plugin. To remove it, uninstall it there and delete the address from the same settings page.
 
-> Square Enix's terms of service don't allow third-party tools of any kind, so using Dalamud or any plugin is at your own risk. See [What it won't do](#what-it-wont-do) for where this plugin draws the line.
+> Square Enix's terms of service don't allow third-party tools of any kind, so using Dalamud or any plugin is at your own risk.
 
-## How it levels you
+## Why you'll want it
 
-1. **Lowest first.** The roadmap finds your lowest crafters and gatherers and brings them up together, one bracket of five levels at a time.
-2. **Class quests are the breakpoints.** Up to level 45 there is one every five levels, and each pays about a whole level of EXP. The hand-in items go on your lists before you need them, and the EXP is taken off the grind.
-3. **Jobs feed each other.** Gatherers collect what the crafters use, crafters make each other's ingots, lumber and cloth, and all of that EXP counts. A gatherer you left out of the roadmap still helps if it's high enough.
-4. **You make your own gear.** Each bracket includes the upgrades your crafters can make. Those crafts count as EXP too. Gear you can't make yet is bought from a vendor.
-5. **No busywork.** Once a gatherer has enough EXP, cheap materials are bought instead. Spare items are turned into gil the quick way.
+- **Your jobs carry each other.** Your miner digs the ore, your blacksmith turns it into ingots, your carpenter uses them, and every step is EXP for somebody.
+- **Class quests do the heavy lifting.** Up to level 45 there's one every five levels, each worth about a full level. The hand-ins are on your lists before you need them, so you arrive ready.
+- **You wear what you make.** Gear upgrades your crafters can make are built into the plan, and crafting them counts toward your levels.
+- **Your leftovers become gil.** Hand it in, list it or sell it to a vendor: you get a straight answer for each spare item, and only get sent to the market board when it's worth the trip.
+- **No experience needed.** Never touched a levequest, a collectable or an allied society? It explains what each one is for and points you to the exact quest that moves you toward it.
 
-## Features
+## What's inside
 
-| Tab | What it does |
-| --- | --- |
-| **Roadmap** | Starts with **What to do next**: the next few actions, each with where to go, a teleport button, a map flag, and a button that opens the crafting or gathering log at the right item. Below that is the full stage: class quests, gear upgrades, then buy, gather, craft intermediates and craft at level. It re-plans as you level, craft, gather and finish quests. |
-| **Guide** | Every job with its level and EXP bar. For the selected job: class quests and their hand-ins, levequests in your bracket, and leveling tips. |
-| **Leveling Planner** | Plan a single job over any level range. Swap any recipe or change any quantity, then send the plan to the shopping list. |
-| **Shopping List** | Expands everything into raw materials, grouped by vendor, gathering, crystals and market board, with live inventory counts and the crafting order. |
-| **Gathering** | A route for your shopping list with as few zones as possible, plus the best nodes at your level and spawn times for timed nodes. |
-| **Surplus** | Finds items no stage of your roadmap needs and says what to do with them: hand in for a levequest, list on the market board, or sell to a vendor. A listing is only suggested if it earns clearly more than a vendor (you set how much). |
-| **Unlocks** | For players new to these jobs: Grand Company missions, levequests, materia melding, collectables, the Diadem, allied society (beast tribe) quests and custom deliveries. Each says what it's for, how to use it, and the exact quest you can do right now to work toward it. |
-| **Settings** | Default crafts and gathers per level, planner and surplus options, and the EXP data it has learned. |
+### Roadmap: your whole climb, five levels at a time
+**What to do next** sits at the top: your next few actions, each with a teleport button, a map flag and a shortcut that opens the crafting or gathering log at the right item. Below it is the full stage, from class quests and gear to what to buy, gather and craft. Level up, finish a quest or fill your bags and the plan updates itself.
 
-`/handme next` opens a small window with only the next steps, to keep on screen while you play.
+### Next-step window: keep it on screen while you play
+Type `/handme next` for a small window with only your next steps.
 
-### Learned EXP estimates
-The game data doesn't say how much EXP a craft gives. Hand Me Downs watches your DoH/DoL EXP while you are crafting or gathering and records each gain as a fraction of a level. Plans then show real counts like "≈ 7 crafts" instead of a guess. Quest, leve and delivery rewards happen outside crafting and gathering, so they are ignored. Until it has data, counts use the defaults from Settings and are marked `*`.
+### Gathering: fewer zones, less running around
+Turns your shopping list into a route through as few zones as possible, with the best nodes for your level and spawn times for timed ones. When crafters need materials, gathering that also levels your gatherers comes first. When it doesn't help any more, cheap materials are bought instead.
 
-### What it won't do
-Hand Me Downs doesn't move your character, gather, craft, buy, sell or hand in quests for you. It plans, tracks and points. Every step is set up to be quick to do yourself: one-click teleports, map flags, craft orders and tick-boxes.
+### Shopping List: everything you need, nothing you don't
+Breaks every craft down to raw materials, sorted by vendor, gathering, crystals and market board, with live inventory counts and the order to craft in.
 
-### What it sends online
-Nothing, unless you press **Check market prices** on the Surplus tab. That asks [Universalis](https://universalis.app) for prices, sending only item ids and your home world's id.
+### Surplus: clean bags, fuller wallet
+Finds what your roadmap will never use and tells you the best way to be rid of it. You choose how much extra a market board listing has to earn to be worth your time.
 
-### Commands
+### Unlocks: the parts nobody explains
+Grand Company missions, levequests, materia melding, collectables, the Diadem, allied society (beast tribe) quests and custom deliveries: what each is for, how to use it, and what to do right now to get it.
+
+### Guide: every job at a glance
+Levels and EXP bars for all your jobs, plus class quests, hand-ins, levequests and tips for the one you're working on.
+
+### Leveling Planner: do it your way
+Focus on one job over any range of levels. Swap any recipe, change any quantity, and send it to your shopping list.
+
+### Estimates that learn from you
+Hand Me Downs watches the EXP you earn while crafting and gathering, so its estimates turn into counts based on your own play, like "≈ 7 crafts". Estimates marked `*` are still using the defaults.
+
+## Commands
 - `/handme` (or `/hmd`) toggles the window
 - `/handme roadmap`, `/handme plan`, `/handme list`, `/handme gather`, `/handme guide`, `/handme surplus`, `/handme unlocks`, `/handme settings` open a tab
 - `/handme next` toggles the small next-step window
 
 Right-click any item name to copy it for a market board search, open it on Universalis or Garland Tools, add it to the list, or flag a gathering spot.
 
-## Building
-Requires the .NET 10 SDK and Dalamud (API 15).
+## Good to know
 
-```bash
-dotnet build -c Release
-```
-
-The Dalamud SDK finds Dalamud's assemblies in your XIVLauncher dev folder. To use another folder, pass `-p:DalamudLibPath=/path/to/Hooks/dev/`. The output, including `latest.zip`, ends up under `HandMeDowns/bin/x64/Release/`.
-
-### Installing as a dev plugin
-1. In game, open `/xlsettings` → *Experimental* → *Dev Plugin Locations*, and add the full path to `HandMeDowns/bin/x64/Release/HandMeDowns.dll`.
-2. Open `/xlplugins` → *Dev Tools* → *Installed Dev Plugins*, and enable **Hand Me Downs**.
-
-### Releasing
-Raise the version in both `HandMeDowns/HandMeDowns.csproj` and `repo.json`, then merge to `main`. The release workflow builds the plugin and publishes `latest.zip` as a GitHub release, which is what the custom repository address points at.
-
-## Known limits / ideas
-- The planner picks recipes with rules, not market prices. Swap recipes freely.
-- Class quest hand-in amounts come from the [Final Fantasy XIV Online Wiki](https://ffxiv.consolegameswiki.com), because the game data names the items but not how many. HQ requirements aren't in either, so the plugin suggests HQ from level 25 to be safe.
-- Class quests stop at level 70. After that the roadmap runs on five-level brackets.
-- Fisher is sent to the right fishing holes, but bait, weather and time of day aren't covered yet.
-- Some vendors have no position in the game data. Those items are listed without a map flag.
-- Gathering locations come from the game's exported node points. Some nodes are in special areas such as the Diadem.
-- Ideas: a context menu on in-game item tooltips, and export to Teamcraft.
+- **Your data stays with you.** Nothing goes online unless you press **Check market prices**. That asks [Universalis](https://universalis.app) for prices, sending only item ids and your home world's id.
+- Class quests stop at level 70. From there the roadmap carries on in five-level brackets.
+- Fishers are sent to the right fishing holes, but bait, weather and time of day aren't covered yet.
+- A few vendors have no position in the game data, so their items are listed without a map flag.
+- Class quest hand-in amounts come from the [Final Fantasy XIV Online Wiki](https://ffxiv.consolegameswiki.com). The plugin suggests HQ from level 25 to be safe.
