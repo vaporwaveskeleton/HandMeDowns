@@ -38,7 +38,7 @@ public sealed partial class MainWindow
                 {
                     var src = Data.Gatherables[m.ItemId];
                     var who = gatherers
-                        .Where(g => src.GatheringTypes.Overlaps(g.GatheringTypes))
+                        .Where(g => src.LocationsFor(g).Any())
                         .OrderByDescending(g => Plugin.Exp.Level(g.ClassJobId))
                         .FirstOrDefault();
                     if (who != null)
@@ -55,9 +55,9 @@ public sealed partial class MainWindow
         // 1. Materials from the shopping list this job can gather.
         var resolved = ShoppingCache.Get();
         var mine = resolved.Materials.Values
-            .Where(m => m.Remaining > 0 && Data.Gatherables.TryGetValue(m.ItemId, out var g) && g.GatheringTypes.Overlaps(job.GatheringTypes))
+            .Where(m => m.Remaining > 0 && Data.Gatherables.TryGetValue(m.ItemId, out var g) && g.LocationsFor(job).Any())
             .Select(m => (Need: m, Src: Data.Gatherables[m.ItemId]))
-            .OrderBy(x => x.Src.MinNodeLevel)
+            .OrderBy(x => x.Src.LevelNeeded)
             .ToList();
 
         if (ImGui.CollapsingHeader($"{job.Name}: shopping list materials as a table ({mine.Count})###fromList"))
@@ -70,7 +70,7 @@ public sealed partial class MainWindow
             {
                 ImGui.TableSetupColumn("Material", ImGuiTableColumnFlags.WidthStretch, 3);
                 ImGui.TableSetupColumn("Still need", ImGuiTableColumnFlags.WidthFixed, Scaled(70));
-                ImGui.TableSetupColumn("Node lv", ImGuiTableColumnFlags.WidthFixed, Scaled(55));
+                ImGui.TableSetupColumn("Level", ImGuiTableColumnFlags.WidthFixed, Scaled(55));
                 ImGui.TableSetupColumn("Where", ImGuiTableColumnFlags.WidthStretch, 4);
                 ImGui.TableHeadersRow();
                 foreach (var (need, src) in mine)
@@ -82,7 +82,7 @@ public sealed partial class MainWindow
                     ImGui.TableNextColumn();
                     ImGui.Text(need.Remaining.ToString());
                     ImGui.TableNextColumn();
-                    ImGui.TextColored(level >= src.MinNodeLevel ? Green : Red, src.MinNodeLevel.ToString());
+                    ImGui.TextColored(level >= src.LevelNeeded ? Green : Red, src.LevelNeeded.ToString());
                     ImGui.TableNextColumn();
                     this.DrawLocations(src, level, 3);
                     ImGui.PopID();
@@ -97,7 +97,7 @@ public sealed partial class MainWindow
         if (ImGui.CollapsingHeader($"Best nodes for level {level} (node level {best})###best", ImGuiTreeNodeFlags.DefaultOpen))
         {
             ImGui.TextColored(Grey, "Regular (non-timed) nodes at the highest level you can work - the fastest EXP per swing.");
-            this.DrawNodeList(job, best, level);
+            this.DrawNodeList(job, best, level, level);
         }
 
         // 3. Browse.
@@ -107,14 +107,14 @@ public sealed partial class MainWindow
             ImGui.SliderInt("level##browseLevel", ref this.browseLevel, 1, Data.MaxLevel);
             var nodeLevel = this.Planner.BestNodeLevel(job, this.browseLevel);
             ImGui.TextColored(Grey, $"Node level {nodeLevel}");
-            this.DrawNodeList(job, nodeLevel, level);
+            this.DrawNodeList(job, nodeLevel, level, this.browseLevel);
         }
     }
 
-    private void DrawNodeList(JobInfo job, int nodeLevel, int playerLevel)
+    private void DrawNodeList(JobInfo job, int nodeLevel, int playerLevel, int level)
     {
         var wanted = ShoppingCache.Get().Materials;
-        var items = this.Planner.GatherablesAtNodeLevel(job, nodeLevel);
+        var items = this.Planner.GatherablesAtNodeLevel(job, nodeLevel, level);
         if (items.Count == 0)
         {
             ImGui.TextColored(Grey, "No regular nodes found.");
@@ -158,8 +158,9 @@ public sealed partial class MainWindow
     {
         var locs = g.Locations
             .Where(l => onlyNodeLevel == 0 || (l.NodeLevel == onlyNodeLevel && !l.Timed))
-            .OrderBy(l => l.Timed)
-            .ThenBy(l => l.NodeLevel > playerLevel)
+            .OrderBy(l => !l.OpenWorld)
+            .ThenBy(l => l.Timed)
+            .ThenBy(l => l.NodeLevel > playerLevel + GatherSource.NodeReach)
             .ThenBy(l => l.NodeLevel)
             .Take(max)
             .ToList();

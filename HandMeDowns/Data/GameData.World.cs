@@ -91,7 +91,8 @@ public sealed partial class GameData
                 q.PreviousQuest.Select(p => p.RowId).Where(p => p != 0).ToArray(),
                 q.PreviousQuestJoin == 2,
                 issuer,
-                q.IssuerLocation.RowId);
+                q.IssuerLocation.RowId,
+                q.GrandCompany.RowId);
 
             if (!this.NpcNames.ContainsKey(issuer) && residents.TryGetRow(issuer, out var npc))
                 this.NpcNames[issuer] = npc.Singular.ExtractText();

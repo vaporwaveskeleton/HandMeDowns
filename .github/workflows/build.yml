@@ -6,10 +6,12 @@ on:
   pull_request:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  # Pull requests: build only, with a read-only token.
   build:
+    if: github.event_name == 'pull_request'
     runs-on: windows-latest
     defaults:
       run:
@@ -41,8 +43,43 @@ jobs:
       - name: Build
         run: dotnet build HandMeDowns.sln -c Release "-p:DalamudLibPath=$(pwd -W)/dalamud/"
 
+  # Pushes to main: build and publish the release.
+  release:
+    if: github.event_name == 'push'
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Get Dalamud
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://goatcorp.github.io/dalamud-distrib/latest.zip -OutFile dalamud.zip
+          Expand-Archive dalamud.zip -DestinationPath dalamud
+
+      - name: Check that the versions match
+        id: version
+        run: |
+          project=$(sed -n 's/.*<Version>\(.*\)<\/Version>.*/\1/p' HandMeDowns/HandMeDowns.csproj | tr -d '\r')
+          listed=$(jq -r '.[0].AssemblyVersion' repo.json | tr -d '\r')
+          if [ "$project" != "$listed" ]; then
+            echo "::error::HandMeDowns.csproj is $project but repo.json is $listed"
+            exit 1
+          fi
+          echo "version=$project" >> "$GITHUB_OUTPUT"
+
+      - name: Build
+        run: dotnet build HandMeDowns.sln -c Release "-p:DalamudLibPath=$(pwd -W)/dalamud/"
+
       - name: Publish release
-        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: v${{ steps.version.outputs.version }}

@@ -86,7 +86,7 @@ public sealed partial class MainWindow
             ImGui.TextColored(Grey, $"Best on {job.Info.Name} (level {job.Level})");
 
         ImGui.SetNextItemWidth(Scaled(110));
-        ImGui.InputInt($"in my bags (now {Plugin.InventoryCount(itemId)})##farmamount", ref farmAmount);
+        ImGui.InputInt($"in my bags (now {Plugin.InventoryCount(itemId)})###farmamount", ref farmAmount);
         farmAmount = Math.Clamp(farmAmount, 1, 9999);
         if (ImGui.Button(Plugin.Config.FarmTasks.Any(t => t.ItemId == itemId) ? "Update the checklist" : "Farm this"))
         {

@@ -78,12 +78,14 @@ public sealed class LevelingPlanner
 
             if (ingredientCost?.Invoke(ing.ItemId) is { } custom)
                 cost += custom;
-            else if (this.data.VendorItems.Contains(ing.ItemId))
+            else if (this.data.VendorsByItem.ContainsKey(ing.ItemId))
                 cost += 0.2;
             else if (this.data.Gatherables.TryGetValue(ing.ItemId, out var g))
-                cost += g.Locations.All(l => l.Timed) ? 4 : 1;
+                cost += g.TimedOnly ? 4 : 1;
             else if (this.data.IsCraftable(ing.ItemId))
                 cost += this.config.AllowCraftedIngredientsInPlan ? 1.5 : 6;
+            else if (this.data.VendorItems.Contains(ing.ItemId))
+                cost += 2; // sold, but the shop's position is unknown, so the trip is a guess
             else
                 cost += 5; // drops / market board only
 
@@ -95,8 +97,23 @@ public sealed class LevelingPlanner
         if (this.IsUsedAsIngredient(r.ResultItemId))
             cost -= 0.75;
 
+        // Can't be made yet at this recipe's own level, so only pick it when there's nothing else.
+        if (this.NeedsHigherCraft(r, r.Level))
+            cost += 100;
+
         return cost;
     }
+
+    /// <summary>
+    /// True when an ingredient has to be made by this same crafter with a recipe above the given level,
+    /// such as Cedar Longbow parts that a level 50 Carpenter can only make at 51.
+    /// </summary>
+    private bool NeedsHigherCraft(RecipeInfo r, int level, int depth = 0) =>
+        depth < 8 && r.Ingredients.Any(i =>
+            !this.data.VendorsByItem.ContainsKey(i.ItemId)
+            && this.data.Item(i.ItemId)?.IsCrystal != true
+            && this.data.RecipesByResult.TryGetValue(i.ItemId, out var makers)
+            && makers.All(m => m.CraftType == r.CraftType && (m.Level > level || this.NeedsHigherCraft(m, level, depth + 1))));
 
     public string Explain(RecipeInfo r)
     {
@@ -158,7 +175,7 @@ public sealed class LevelingPlanner
         for (var level = Math.Max(1, fromLevel); level < toLevel; level++)
         {
             var nodeLevel = this.BestNodeLevel(job, level);
-            var items = this.GatherablesAtNodeLevel(job, nodeLevel);
+            var items = this.GatherablesAtNodeLevel(job, nodeLevel, level);
             var expAlready = level == fromLevel ? currentExp : 0;
             var (n, learned) = this.ActionsForLevel(job, level, expAlready, this.config.DefaultGathersPerLevel, 1);
             steps.Add(new GatherStep { Level = level, NodeLevel = nodeLevel, Items = items, Gathers = n, GathersIsLearned = learned });
@@ -176,11 +193,11 @@ public sealed class LevelingPlanner
         var best = 0;
         foreach (var g in this.data.Gatherables.Values)
         {
-            if (!g.GatheringTypes.Overlaps(job.GatheringTypes))
+            if (g.LevelNeeded > level)
                 continue;
-            foreach (var l in g.Locations)
+            foreach (var l in g.LocationsFor(job))
             {
-                if (!l.Timed && l.NodeLevel <= level && l.NodeLevel > best)
+                if (!l.Timed && l.NodeLevel <= level + GatherSource.NodeReach && l.NodeLevel > best)
                     best = l.NodeLevel;
             }
         }
@@ -188,9 +205,10 @@ public sealed class LevelingPlanner
         return best;
     }
 
-    public List<GatherSource> GatherablesAtNodeLevel(JobInfo job, int nodeLevel) =>
+    /// <summary>Items a gatherer of this level can take from untimed nodes at this node level.</summary>
+    public List<GatherSource> GatherablesAtNodeLevel(JobInfo job, int nodeLevel, int level = int.MaxValue) =>
         this.data.Gatherables.Values
-            .Where(g => g.GatheringTypes.Overlaps(job.GatheringTypes) && g.Locations.Any(l => !l.Timed && l.NodeLevel == nodeLevel))
+            .Where(g => g.LevelNeeded <= level && g.LocationsFor(job).Any(l => !l.Timed && l.NodeLevel == nodeLevel))
             .OrderByDescending(g => g.ItemLevel)
             .ThenBy(g => this.data.ItemName(g.ItemId))
             .ToList();

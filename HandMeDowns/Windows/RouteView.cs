@@ -7,8 +7,33 @@ namespace HandMeDowns.Windows;
 
 public sealed partial class MainWindow
 {
+    /// <summary>Whether an item is ticked in a scope. An empty scope is the Shopping List; a roadmap stage uses its own.</summary>
+    private static bool IsTicked(string scope, uint itemId) =>
+        scope.Length == 0 ? Config.CheckedOff.Contains(itemId) : Config.RoadmapDone.Contains($"{scope}:item{itemId}");
+
+    private static void SetTicked(string scope, uint itemId, bool on)
+    {
+        if (scope.Length == 0)
+        {
+            if (on)
+                Config.CheckedOff.Add(itemId);
+            else
+                Config.CheckedOff.Remove(itemId);
+        }
+        else
+        {
+            var key = $"{scope}:item{itemId}";
+            if (on)
+                Config.RoadmapDone.Add(key);
+            else
+                Config.RoadmapDone.Remove(key);
+        }
+
+        Config.Save();
+    }
+
     /// <summary>Step-by-step gathering route: one block per zone, in order.</summary>
-    internal static void DrawRoute(string id, List<RouteStop> route)
+    internal static void DrawRoute(string id, List<RouteStop> route, string scope = "")
     {
         if (route.Count == 0)
         {
@@ -24,7 +49,7 @@ public sealed partial class MainWindow
             n++;
             ImGui.PushID($"{id}-{stop.TerritoryId}");
             var count = stop.Items.Sum(i => i.Need.Remaining);
-            var done = stop.Items.All(i => i.Need.Remaining == 0 || Config.CheckedOff.Contains(i.Need.ItemId));
+            var done = stop.Items.All(i => i.Need.Remaining == 0 || IsTicked(scope, i.Need.ItemId));
             ImGui.TextColored(done ? Green : Yellow, $"Stop {n}: {stop.Zone}");
             ImGui.SameLine();
             ImGui.TextColored(Grey, $"({stop.Items.Count} materials, {count} items)");
@@ -47,15 +72,9 @@ public sealed partial class MainWindow
             foreach (var item in stop.Items)
             {
                 ImGui.PushID((int)item.Need.ItemId);
-                var ticked = Config.CheckedOff.Contains(item.Need.ItemId);
+                var ticked = IsTicked(scope, item.Need.ItemId);
                 if (ImGui.Checkbox("##t", ref ticked))
-                {
-                    if (ticked)
-                        Config.CheckedOff.Add(item.Need.ItemId);
-                    else
-                        Config.CheckedOff.Remove(item.Need.ItemId);
-                    Config.Save();
-                }
+                    SetTicked(scope, item.Need.ItemId, ticked);
 
                 ImGui.SameLine();
                 Icon(item.Job.IconId);

@@ -20,8 +20,14 @@ public enum QuestItemSource
 
 public sealed record QuestItem(uint ItemId, int Amount, QuestItemSource Source);
 
-/// <summary>Any quest, with just enough detail to explain how to reach it.</summary>
-public sealed record QuestNode(uint QuestId, string Name, int Level, string Classes, uint[] Previous, bool AnyPrevious, uint IssuerId, uint IssuerLevelId);
+/// <summary>Any quest, with just enough detail to explain how to reach it. GrandCompany is the Grand Company it is limited to; 0 means any.</summary>
+public sealed record QuestNode(uint QuestId, string Name, int Level, string Classes, uint[] Previous, bool AnyPrevious, uint IssuerId, uint IssuerLevelId, uint GrandCompany = 0);
+
+/// <summary>
+/// The character's starting city (Town row: 1 Limsa Lominsa, 2 Gridania, 3 Ul'dah) and Grand Company
+/// (1 Maelstrom, 2 Twin Adder, 3 Immortal Flames). 0 means not known.
+/// </summary>
+public sealed record PlayerOrigin(uint StartTown, uint GrandCompany);
 
 /// <summary>A Disciple of the Hand/Land class quest: the breakpoints of the roadmap.</summary>
 public sealed record ProfessionQuest(uint QuestId, string Name, uint ClassJobId, int Level, int Exp, IReadOnlyList<QuestItem> Items);
@@ -124,31 +130,131 @@ public static class QuestHandIns
 /// <summary>Quest lookups that need to know what the player has finished.</summary>
 public sealed class QuestProgress
 {
+    /// <summary>The three city opening quests and the town each one belongs to.</summary>
+    private static readonly Dictionary<uint, uint> OpeningTowns = new()
+    {
+        [65643] = 1, // Coming to Limsa Lominsa
+        [65575] = 2, // Coming to Gridania
+        [66130] = 3, // Coming to Ul'dah
+    };
+
+    /// <summary>The quest that makes the character a member of each Grand Company.</summary>
+    private static readonly Dictionary<uint, uint> JoiningQuests = new()
+    {
+        [1] = 66217, // The Company You Keep (Maelstrom)
+        [2] = 66216, // The Company You Keep (Twin Adder)
+        [3] = 66218, // The Company You Keep (Immortal Flames)
+    };
+
     private readonly GameData data;
     private readonly IReadOnlySet<uint> completed;
+    private readonly PlayerOrigin? origin;
 
-    public QuestProgress(GameData data, IReadOnlySet<uint> completed)
+    // Answers of StepsTo, and the quests it has started on.
+    private readonly Dictionary<uint, int?> steps = new();
+    private readonly HashSet<uint> visited = new();
+    private readonly Dictionary<uint, (QuestNode Quest, int Remaining)?> nextFor = new();
+
+    public QuestProgress(GameData data, IReadOnlySet<uint> completed, PlayerOrigin? origin = null)
     {
         this.data = data;
         this.completed = completed;
+        this.origin = origin;
     }
 
     public bool IsDone(uint questId) => this.completed.Contains(questId);
 
     public bool PrerequisitesDone(QuestNode q)
     {
-        if (q.Previous.Length == 0)
+        var previous = this.PreviousOf(q);
+        if (previous.Length == 0)
             return true;
-        return q.AnyPrevious ? q.Previous.Any(this.IsDone) : q.Previous.All(this.IsDone);
+        return q.AnyPrevious ? previous.Any(this.IsDone) : previous.All(this.IsDone);
+    }
+
+    /// <summary>
+    /// The quests that lead to this one. The game lists none for quests that only ask for a Grand
+    /// Company, so someone who hasn't joined one yet is sent to its joining quest.
+    /// </summary>
+    private uint[] PreviousOf(QuestNode q) =>
+        q.Previous.Length == 0 && this.origin is { StartTown: not 0, GrandCompany: 0 } && JoiningQuests.TryGetValue(q.GrandCompany, out var joining)
+            ? new[] { joining }
+            : q.Previous;
+
+    /// <summary>False for quests this character can't take: another Grand Company's, or another city's opening.</summary>
+    private bool ForMe(QuestNode q)
+    {
+        if (this.origin is not { } o)
+            return true;
+        if (q.GrandCompany != 0 && o.GrandCompany != 0 && q.GrandCompany != o.GrandCompany)
+            return false;
+        if (OpeningTowns.TryGetValue(q.QuestId, out var town) && o.StartTown != 0 && town != o.StartTown)
+            return false;
+        return true;
+    }
+
+    /// <summary>
+    /// The longest chain of unfinished quests up to and including this one, taking the shortest way in
+    /// where any one of several quests will do. Null when this character can never finish it.
+    /// </summary>
+    private int? StepsTo(uint questId)
+    {
+        // Keeps its own stack, because the main story alone is hundreds of quests deep.
+        var pending = new Stack<uint>();
+        pending.Push(questId);
+        while (pending.Count > 0)
+        {
+            var id = pending.Peek();
+            if (this.steps.ContainsKey(id))
+            {
+                pending.Pop();
+                continue;
+            }
+
+            if (this.IsDone(id) || !this.data.Quests.TryGetValue(id, out var q))
+            {
+                this.steps[id] = 0;
+                continue;
+            }
+
+            if (!this.ForMe(q))
+            {
+                this.steps[id] = null;
+                continue;
+            }
+
+            var previous = this.PreviousOf(q);
+            var open = previous.Where(p => !this.steps.ContainsKey(p)).ToList();
+            if (open.Count > 0 && this.visited.Add(id))
+            {
+                foreach (var p in open)
+                    pending.Push(p);
+                continue;
+            }
+
+            // Anything still unknown on the second visit leads back here, so it can't be finished first.
+            var before = previous.Select(p => this.steps.GetValueOrDefault(p)).DefaultIfEmpty(0).ToList();
+            this.steps[id] = 1 + (q.AnyPrevious ? before.Min() : before.Contains(null) ? null : before.Max());
+        }
+
+        return this.steps[questId];
     }
 
     /// <summary>
     /// The quest to do now in order to eventually finish <paramref name="questId"/>: itself if it's open,
-    /// otherwise the deepest unfinished prerequisite. Null when it's already done or unknown.
+    /// otherwise the deepest unfinished prerequisite. Null when it's already done, unknown, or not
+    /// possible for this character.
     /// </summary>
     public (QuestNode Quest, int Remaining)? NextFor(uint questId)
     {
-        if (this.IsDone(questId) || !this.data.Quests.TryGetValue(questId, out var goal))
+        if (!this.nextFor.TryGetValue(questId, out var next))
+            this.nextFor[questId] = next = this.FindNext(questId);
+        return next;
+    }
+
+    private (QuestNode Quest, int Remaining)? FindNext(uint questId)
+    {
+        if (this.IsDone(questId) || !this.data.Quests.TryGetValue(questId, out var goal) || this.StepsTo(questId) == null)
             return null;
 
         var seen = new HashSet<uint> { questId };
@@ -166,9 +272,13 @@ public sealed class QuestProgress
                 continue;
             }
 
-            var missing = q.Previous.Where(p => !this.IsDone(p));
+            var missing = this.PreviousOf(q).Where(p => !this.IsDone(p));
             if (q.AnyPrevious)
-                missing = missing.Take(1);
+            {
+                // One is enough: follow the shortest way that is open to this character.
+                missing = missing.Where(p => this.StepsTo(p) != null).OrderBy(p => this.StepsTo(p)).Take(1);
+            }
+
             foreach (var p in missing)
             {
                 if (seen.Add(p) && this.data.Quests.TryGetValue(p, out var node))

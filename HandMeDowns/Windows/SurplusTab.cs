@@ -17,10 +17,11 @@ public sealed partial class MainWindow
         var demand = new Dictionary<uint, int>();
         void Need(uint id, int n) => demand[id] = demand.GetValueOrDefault(id) + n;
 
-        // Roadmap entries are already part of the roadmap's own demand.
-        foreach (var e in Config.ShoppingList.Where(e => !e.Origin.StartsWith("Roadmap", StringComparison.Ordinal)))
+        // Roadmap entries are already part of the roadmap's own demand, so they must not be counted here either.
+        var own = Config.ShoppingList.Where(e => !e.Origin.StartsWith("Roadmap", StringComparison.Ordinal)).ToList();
+        foreach (var e in own)
             Need(e.ItemId, e.Quantity);
-        var list = ShoppingCache.Get();
+        var list = ShoppingCache.Resolve(own);
         foreach (var c in list.Crafts)
         {
             foreach (var i in c.Recipe.Ingredients)

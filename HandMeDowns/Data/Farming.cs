@@ -27,7 +27,8 @@ public enum CombatRole
 }
 
 /// <summary>A combat class or job, with the player's level on it.</summary>
-public sealed record CombatJob(JobInfo Info, CombatRole Role, uint BaseClassId, int Level = 0);
+/// <param name="UnlockQuest">The quest that unlocks the job; 0 for a starting class.</param>
+public sealed record CombatJob(JobInfo Info, CombatRole Role, uint BaseClassId, uint UnlockQuest, int Level = 0);
 
 /// <summary>A cluster of monsters that drop an item.</summary>
 /// <param name="Spawns">Separate places these monsters have been seen within about 100 yalms of the flag.</param>
@@ -91,7 +92,7 @@ public sealed partial class GameData
             if (role == null || name.Length == 0)
                 continue;
             var info = new JobInfo(job.RowId, job.Abbreviation.ExtractText(), CultureInfo.InvariantCulture.TextInfo.ToTitleCase(name), JobKind.Combat, -1, 0, Array.Empty<int>());
-            this.CombatJobs.Add(new CombatJob(info, role.Value, job.ClassJobParent.RowId));
+            this.CombatJobs.Add(new CombatJob(info, role.Value, job.ClassJobParent.RowId, job.UnlockQuest.RowId));
         }
 
         var targets = data.GetExcelSheet<RetainerTaskNormal>();
@@ -141,11 +142,16 @@ public static class FarmRoute
 
     public static int BestLevel(IEnumerable<CombatJob> fighters) => fighters.Select(f => f.Level).DefaultIfEmpty(0).Max();
 
-    /// <summary>Drops classes whose job is unlocked: they share a level, and the job is stronger.</summary>
-    public static List<CombatJob> WithoutBaseClasses(List<CombatJob> jobs) =>
-        jobs.Where(j => !jobs.Any(o => o.BaseClassId == j.Info.ClassJobId && o.Info.ClassJobId != j.Info.ClassJobId && o.Level >= 30)
-                && (j.Level >= 30 || j.BaseClassId == j.Info.ClassJobId || j.BaseClassId == 0))
+    /// <summary>
+    /// Keeps only the jobs the player has unlocked, then drops classes whose job is also in the list: they
+    /// share a level with the job, and the job is stronger.
+    /// </summary>
+    public static List<CombatJob> WithoutBaseClasses(List<CombatJob> jobs, Func<uint, bool> questDone)
+    {
+        var unlocked = jobs.Where(j => j.UnlockQuest == 0 || questDone(j.UnlockQuest)).ToList();
+        return unlocked.Where(j => !unlocked.Any(o => o.BaseClassId == j.Info.ClassJobId && o.Info.ClassJobId != j.Info.ClassJobId))
             .ToList();
+    }
 
     /// <summary>
     /// Moves materials the player would otherwise buy to <see cref="MaterialSource.Farm"/> when a

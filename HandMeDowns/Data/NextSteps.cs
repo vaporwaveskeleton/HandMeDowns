@@ -45,8 +45,9 @@ public sealed class NextSteps
     private readonly Func<uint, int> level;
     private readonly Func<uint, int> count;
     private readonly IReadOnlyList<CombatJob> fighters;
+    private readonly uint here;
 
-    public NextSteps(GameData data, RoadmapStage stage, QuestProgress progress, Func<uint, int> level, Func<uint, int> count, IReadOnlyList<CombatJob>? fighters = null)
+    public NextSteps(GameData data, RoadmapStage stage, QuestProgress progress, Func<uint, int> level, Func<uint, int> count, IReadOnlyList<CombatJob>? fighters = null, uint here = 0)
     {
         this.data = data;
         this.stage = stage;
@@ -54,6 +55,7 @@ public sealed class NextSteps
         this.level = level;
         this.count = count;
         this.fighters = fighters ?? Array.Empty<CombatJob>();
+        this.here = here;
     }
 
     public List<NextAction> Build() =>
@@ -132,14 +134,14 @@ public sealed class NextSteps
         var vendor = this.stage.Resolved.Materials.Values
             .Where(m => m.Source == MaterialSource.Vendor)
             .Select(m => (m.ItemId, Amount: this.StillNeeded(m)));
-        var (stops, unplaced) = VendorRoute.Build(this.data, vendor);
+        var (stops, unplaced) = VendorRoute.Build(this.data, vendor, this.here);
         foreach (var s in stops)
         {
             yield return new NextAction(StepKind.Buy, $"Buy from {s.Vendor.Name} in {s.Vendor.Place.Zone}", this.Listing(s.Items)) { Place = s.Vendor.Place, Items = s.Items };
         }
 
         if (unplaced.Count > 0)
-            yield return new NextAction(StepKind.Buy, "Buy from a city vendor", $"{this.Listing(unplaced)}. Try the material suppliers and tool or armour merchants in the main cities.") { Items = unplaced };
+            yield return new NextAction(StepKind.Buy, "Buy from a material supplier", $"{this.Listing(unplaced)}. Their shops have no known spot on the map. Try the material suppliers in the housing wards (Mist, the Lavender Beds, the Goblet), or buy them on the market board.") { Items = unplaced };
 
         var market = this.stage.Resolved.Materials.Values
             .Where(m => m.Source is MaterialSource.Market)
@@ -147,7 +149,7 @@ public sealed class NextSteps
             .Where(m => m.Amount > 0)
             .ToList();
         if (market.Count > 0)
-            yield return new NextAction(StepKind.Market, "Buy on the market board", $"{this.Listing(market)}. These aren't sold by an open vendor, and you can't gather or farm them yet.") { Items = market };
+            yield return new NextAction(StepKind.Market, "Buy on the market board", $"{this.Listing(market)}. No open vendor sells these, and gathering or farming them isn't practical yet.") { Items = market };
     }
 
     private IEnumerable<NextAction> Gathering()
@@ -243,10 +245,11 @@ public sealed class NextSteps
 
             var ahead = g.GetAhead.Select(m => m.ItemId).Where(id => this.data.GatherLevel(id) <= lv).ToHashSet();
             var spot = this.data.Gatherables.Values
-                .Where(s => s.GatheringTypes.Overlaps(g.Job.GatheringTypes))
-                .SelectMany(s => s.Locations.Where(l => !l.Timed && l.NodeLevel <= lv).Select(l => (Source: s, Location: l)))
+                .Where(s => s.LevelNeeded <= lv)
+                .SelectMany(s => s.LocationsFor(g.Job).Where(l => !l.Timed && l.NodeLevel <= lv + GatherSource.NodeReach).Select(l => (Source: s, Location: l)))
                 .OrderByDescending(x => x.Location.NodeLevel >= lv - 5 && ahead.Contains(x.Source.ItemId))
                 .ThenByDescending(x => x.Location.NodeLevel)
+                .ThenByDescending(x => x.Source.ItemLevel)
                 .ThenBy(x => x.Source.ItemId)
                 .FirstOrDefault();
             if (spot.Source == null)
