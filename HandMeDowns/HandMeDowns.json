@@ -2,7 +2,7 @@
   "Author": "Hand Me Downs contributors",
   "Name": "Hand Me Downs",
   "Punchline": "Level every crafter and gatherer together: what to do next, and where.",
-  "Description": "A leveling companion for crafters (DoH) and gatherers (DoL).\n\n- Roadmap: levels all your crafters and gatherers together, lowest first, with class quests as the breakpoints\n- Next step: what to do now and where, with teleport and map flag buttons\n- Lists: shopping, gathering routes and craft orders, including class quest hand-ins and gear you can craft\n- Unlocks: explains levequests, allied societies, collectables and more, and the quest to do next for each\n- Surplus: what to keep, hand in, sell or list on the market board\n\nCommand: /handme",
+  "Description": "A leveling companion for crafters (DoH) and gatherers (DoL).\n\n- Roadmap: levels all your crafters and gatherers together, lowest first, with class quests as the breakpoints\n- Next step: what to do now and where, with teleport and map flag buttons\n- Lists: shopping, gathering routes and craft orders, including class quest hand-ins and gear you can craft\n- Unlocks: explains levequests, allied societies, collectables and more, and the quest to do next for each\n- Surplus: what to keep, hand in, sell or list on the market board\n\nCommand: /handme\n\nAI disclosure: the code and the icon of this plugin were made with generative AI.",
   "Tags": [
     "crafting",
     "gathering",

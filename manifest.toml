@@ -1,0 +1,18 @@
+# Manifest for the official plugin repository (goatcorp/DalamudPluginsD17).
+# The custom repository install uses repo.json and ignores this file.
+
+[plugin]
+repository = "https://github.com/vaporwaveskeleton/HandMeDowns.git"
+# Fill in when submitting: the full hash of the commit to build.
+commit = ""
+owners = ["vaporwaveskeleton"]
+project_path = "HandMeDowns"
+
+# https://dalamud.dev/plugin-publishing/ai-policy
+[plugin.ai_disclosure]
+# The icon was made using generative AI.
+assets = true
+# Levels that need disclosing: assist, pair, copilot, auto.
+code = "auto"
+# Shown to users. The policy requires this to be written by a person, so the author fills it in.
+context = ""
