@@ -89,6 +89,7 @@ Right-click any item name to copy it for a market board search, open it on Unive
 
 ## Good to know
 
+- **Made with AI.** The code and the icon of this plugin were made with generative AI.
 - **Your data stays with you.** Nothing goes online unless you press **Check market prices**. That asks [Universalis](https://universalis.app) for prices, sending only item ids and your home world's id.
 - Class quests stop at level 70. From there the roadmap carries on in five-level brackets.
 - Fishers are sent to the right fishing holes, but bait, weather and time of day aren't covered yet.
