@@ -14,5 +14,5 @@ project_path = "HandMeDowns"
 assets = true
 # Levels that need disclosing: assist, pair, copilot, auto.
 code = "auto"
-# Shown to users. The policy requires this to be written by a person, so the author fills it in.
-context = ""
+# Shown to users. The policy requires this to be written by a person.
+context = "Ai was used for code and the icon."
